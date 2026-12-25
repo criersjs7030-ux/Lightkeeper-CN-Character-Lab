@@ -11,12 +11,13 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-for profile in ("h111", "h113", "h314"):
+for profile in ("h111", "h113", "h209", "h314"):
     sys.path.insert(0, str(ROOT / "profiles" / profile / "server"))
 
 import antonio
 import osiris
 import prepare
+import sima
 import sjur
 
 
@@ -24,6 +25,22 @@ def session(role):
     return NS(avatar_id=b'p', characters=NS(role=role), arrived=True, beginner=False,
               position=(0, 0, 0), combat=NS(dead=False), log=lambda text: None,
               abilities=NS(known={}, form=None, charge=lambda *args: None))
+
+
+def sima_session():
+    s = session("h209")
+    s.combat.numbers = itertools.count(1)
+    s.combat.life = s.combat.full = {"shield": 200.}
+    s.combat.skilled = lambda place: 1.
+    s.abilities.number = lambda name: 0.
+    s.monsters = {b"m": 5000.}
+    s.places = {b"m": (0., 0., 2.)}
+
+    def damage(target, hit, amount, weak=False, how=None):
+        s.monsters[target] -= amount
+
+    s.damage = damage
+    return s
 
 
 class ModuleTests(unittest.TestCase):
@@ -67,6 +84,46 @@ class ModuleTests(unittest.TestCase):
         a.s.abilities.form = {"skillID": 171}
         self.assertEqual(a.resolve(2203, 3), 2203)
         self.assertIsNone(a.resolve(1841, 4))
+
+    def test_sima_ambush_collects_shards_and_bursts_once(self):
+        s = sima_session()
+        a = sima.Sima(s)
+        a.casts[1] = sima.Cast(sima.Q, start=9., released=10.)
+        with patch.object(sima.time, "monotonic", return_value=10.):
+            a.event(2, {1: 3, 3: 1, 11: 509})
+            a.land(3, [float("nan"), 0., 0.], 10.)
+            self.assertIsNone(a.zone)
+            a.land(3, s.places[b"m"], 10.)
+            for _ in range(3):
+                a.drop(b"m", 10., "test")
+            a.collect(10.)
+            self.assertEqual((a.zone.strength, a.energy), (3, 0))
+            a.detonate(10., "button")
+            a.detonate(10., "button")
+            self.assertAlmostEqual(5000. - s.monsters[b"m"], 413.)
+            self.assertEqual((a.energy, a.overshield), (3, 96.))
+            self.assertEqual(a.absorb(100., 10.), 4.)
+            self.assertEqual(a.cds[sima.Q], 22.)
+
+    def test_sima_super_allows_three_releases_and_late_fragment(self):
+        s = sima_session()
+        s.abilities.skills = {}
+        s.abilities.until, s.abilities.leaving = 25., False
+        a = sima.Sima(s)
+        with patch.object(sima.time, "monotonic", return_value=10.):
+            a.enter()
+            for root in range(1, 5):
+                a.event(1, {1: root, 10: sima.SHOT})
+                a.event(5, {1: root, 57: 3})
+            self.assertEqual(a.ammo, 0)
+            self.assertEqual(set(s.abilities.skills), {1, 2, 3})
+            a.event(2, {1: 7, 3: 3, 11: 893})
+            a.contact(7, b"m", {})
+            a.exit()
+            self.assertEqual(s.monsters[b"m"], 5000.)
+            a.event(11, {1: 7})
+            a.event(11, {1: 7})
+            self.assertEqual(s.monsters[b"m"], 5000. - sima.FRAGMENT)
 
     def test_sjur_marked_bow_and_armor_priority(self):
         s = session("h314")
@@ -122,7 +179,7 @@ class ModuleTests(unittest.TestCase):
 
 class ProfileTests(unittest.TestCase):
     def test_patch_and_roster(self):
-        rows = {k: {"isFormal": k == "h308"} for k in ("h111", "h113", "h114", "h308", "h314", "h999")}
+        rows = {k: {"isFormal": k == "h308"} for k in ("h111", "h113", "h114", "h209", "h308", "h314", "h999")}
         deps = dict(abilities=NS(), combat=NS(table=lambda name: rows), gate=NS(), rewards=NS())
         with tempfile.TemporaryDirectory() as scratch, patch.dict(sys.modules, deps):
             for role in prepare.PROFILES:

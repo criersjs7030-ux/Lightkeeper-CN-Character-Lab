@@ -2,16 +2,30 @@
 
 [中文说明](README.zh-CN.md) · [Project Lightkeeper](https://github.com/KIexster/Project-Lightkeeper) · [Upstream revision](https://github.com/KIexster/Project-Lightkeeper/commit/89713ed4c9ac79c00bde8b266a0b4f3935de156f)
 
-These are the **four separate experiments** behind my Sjur Eido, Osiris, Antonio and TDB114 tests on the Chinese client. Thanks to the Project Lightkeeper contributors for making these experiments possible.
+These are the **five separate experiments** behind my Sima Mir, Sjur Eido, Osiris, Antonio and TDB114 tests on the Chinese client. Thanks to the Project Lightkeeper contributors for making these experiments possible.
 
 | Profile | Where to start | What still needs work |
 | --- | --- | --- |
+| [Sima Mir · h209](profiles/h209) | [Infestation, ambush, shards and Super](profiles/h209/server/sima.py), [regression tests](profiles/h209/test_skill_loop.py) | Solo test. Shard pickups are simulated. Damage, timing and some triggers are estimates. Mastery upgrades and several traits remain unverified. |
 | [Sjur Eido · h314](profiles/h314) | [Bow marks, armor, mastery and Super](profiles/h314/server/sjur.py), [hit and cooldown tests](profiles/h314/test_skill_loop.py) | Separate session. Damage, energy gains and the mark-to-armor link are estimates. Only the first mastery level has local behavior. |
 | [Osiris · h113](profiles/h113) | [Q/V branches and Super](profiles/h113/server/osiris.py), [effects and precision hits](profiles/h113/server/osiris_effects.py), [client feedback](profiles/h113/server/osiris_native.py) | Separate session. Some targeting, damage, healing, timing and effect choices are estimates. The optional relic panel is a Windows overlay. |
 | [Antonio · h111](profiles/h111) | [Energy, construct, recall, invasion and detonation](profiles/h111/server/antonio.py) | Separate session. Energy changes, stack behavior and damage are experimental. A proxy represents the construct. |
 | [TDB114 · h114](profiles/tdb114) | [Roster filter](profiles/tdb114/integration.patch) and [test entry point](profiles/tdb114/run.py) | The existing client entry can appear. Switching away can leave it unselectable. This profile adds no replacement ability logic. |
 
 Each profile has its own test session. Roster switching, progression and parts of the skill interactions are still incomplete. The server rules are local interpretations.
+
+## Sima Mir on the practice range
+
+Try **V → Q → fire → Q**, then **F**. Press **T** to switch camera views on the PC layout.
+
+- Hit a target with V. It takes a bite every three seconds for 12 seconds. Multiple projectiles from the same cast apply the effect once per target.
+- Aim Q at the ground by that target. Once the blue field appears, shoot the infested target. The field absorbs nearby shards, increasing its radius and burst damage. Press Q again to detonate, or wait eight seconds. The 12-second cooldown starts when the field bursts.
+- Shards restore shields. The field releases the shards it collected on detonation. Outside the field, walk close to collect them or wait ten seconds. Excess shield points absorb incoming damage for a limited time.
+- Press F, then hold fire for about half a second and release. Repeat for a total of three shots. The Super ends after three shots or 15 seconds. Fragments already in flight can still hit after it ends.
+
+In one CN range test, a three-shard detonation dealt 413 damage. In the field, six shards produced 476 damage and restored 192 shield points. The rocket launcher also triggered a 90-damage mastery hit. These numbers describe this build. The original server rules are unverified. Sima shares Rossi-11's character model.
+
+The Sima showcase uses a separate three-target range with the quest tracker hidden. The public profile keeps two targets.
 
 ## Sjur Eido on the practice range
 
@@ -27,40 +41,41 @@ Use **T** to switch to third person on the PC layout. The showcase was recorded 
 
 ## Check the code
 
-You can run six synthetic checks with Python alone. I used Python 3.14. No client or account is needed.
+You can run eight synthetic checks with Python alone. I used Python 3.14. No client or account is needed.
 
 ```sh
 python -I -B check.py
 ```
 
-For the patch and roster checks across all four profiles, use Git and a clean upstream checkout. Run these commands from this repository. The checkout and output in this example are separate sibling directories.
+For the patch and roster checks across all five profiles, use Git and a clean upstream checkout. Run these commands from this repository. The checkout and output in this example are separate sibling directories.
 
 ```sh
 git clone https://github.com/KIexster/Project-Lightkeeper.git ../lk-base
 git -C ../lk-base switch --detach 89713ed4c9ac79c00bde8b266a0b4f3935de156f
 python -I -B check.py --server ../lk-base/server
+python -I -B prepare.py h209 ../lk-base/server ../lk-tests/local/h209/skill_loop
 python -I -B prepare.py h314 ../lk-base/server ../lk-tests/local/h314/skill_loop
 python -I -B prepare.py h113 ../lk-base/server ../lk-tests/local/h113/skill_loop
 python -I -B prepare.py h111 ../lk-base/server ../lk-tests/local/h111/skill_loop
 python -I -B prepare.py tdb114 ../lk-base/server ../lk-tests/local/tdb114/native
 ```
 
-`prepare.py` checks the six affected upstream files, copies Python sources, applies **one** profile's patch, and refuses to overwrite an existing output. The h111 and h113 profiles each retain h114 in their test roster. The h314 profile adds only Sjur to the normal roster filter. All four profiles change that filter. Do not stack the patches or apply them to your normal save installation.
+`prepare.py` checks the six affected upstream files, copies Python sources, applies **one** profile's patch, and refuses to overwrite an existing output. The h111 and h113 profiles each retain h114 in their test roster. The h209 and h314 profiles each add only their own character to the normal roster filter. All five profiles change that filter. Do not stack the patches or apply them to your normal save installation.
 
 ## What's needed for integration
 
 This repository ships source only. **No APK, client libraries, assets, game tables, saves, logs or compiled binaries are included.** The preparation step does not fetch them.
 
-- The three `test_skill_loop.py` suites use synthetic events and temporary databases. Supply your own matching server tables under the prepared profile's `runtime/tables/`. I tested with a local `runtime/rpc_names.json` as well. Run `python -I -B test_skill_loop.py` **from that prepared directory**. A private trace replay was excluded.
-- The CN experiments require corresponding records in `RoleData`, `ReliquaryData` and `SkillLite/SkillInfo`, with matching weapons and transformation data. For h111, h113 and h314 the test client also needed matching versions of all three client tables. A stock installation may lack them. Server patches cannot supply missing client data.
+- The four `test_skill_loop.py` suites use synthetic events and temporary databases. Supply your own matching server tables under the prepared profile's `runtime/tables/`. I tested with a local `runtime/rpc_names.json` as well. Run `python -I -B test_skill_loop.py` **from that prepared directory**. A private trace replay was excluded.
+- The CN experiments require corresponding records in `RoleData`, `ReliquaryData` and `SkillLite/SkillInfo`, with matching weapons and transformation data. For h111, h113, h209 and h314 the test client also needed matching versions of all three client tables. A stock installation may lack them. Server patches cannot supply missing client data.
 - The included Windows `run.py` files document the original test setup. They expect a separate working CN environment at the example `lk-tests/` root, with `build/loader/drloader.exe`, `toolchain/`, `dump/` and a disposable profile runtime. Use a test character past the tutorial. The original sessions used a private `runtime/probe.json` and a separate `restore/probe.json` for training or verification. Verification options can replace their own test files.
-- Sjur starts in the field with `python -I -B run.py`. Add `--range314` for two stationary targets. The range has its own `runtime/training.json`. The launcher initializes a missing test save from your `restore/probe.json` and keeps existing saves.
+- For Sima and Sjur, run `python -I -B run.py` from the prepared profile to enter the field. For two stationary targets, add `--range209` for Sima or `--range314` for Sjur. Each range has its own `runtime/training.json`. The launchers initialize missing test saves from the corresponding `restore/probe.json` and keep existing saves.
 - Osiris uses `--range113` for the range. Antonio needs `--active111` (add `--range111` for the range). Without the role flag its launcher defaults to Wolf. TDB114 selects 114 at startup.
 - The optional [WPF panel](profiles/h113/Relic113.cs) builds with [build-panel.ps1](profiles/h113/build-panel.ps1) on Windows with .NET Framework 4.x. The launcher skips it without a local `relic113.json`. For the input format see the `Entry` fields and `sections` in the C# source.
 
 ## Verification and credits
 
-Against the pinned base, all four prepared server trees matched the original local test sources after newline normalization. The roster check passed for each. With local data, 24 Sjur Eido, 21 Antonio and 39 Osiris integration tests passed. These checks exercise the local implementation. The former live server behavior remains unverified. The Windows panel was compiled separately. No full game session is needed for the synthetic checks.
+Against the pinned base, all five prepared server trees matched the local test sources after normalizing line endings and trailing blank lines. The roster check passed for each. With local data, 34 Sima Mir, 24 Sjur Eido, 21 Antonio and 39 Osiris integration tests passed. These checks exercise the local implementation. The former live server behavior remains unverified. The Windows panel was compiled separately. No full game session is needed for the synthetic checks.
 
 Contributions that isolate a reproducible behavior are welcome. Please include the profile, revision, input sequence and expected vs observed behavior. Keep client data, personal saves and raw logs out of issues and pull requests.
 
