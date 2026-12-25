@@ -1,5 +1,6 @@
 """Run offline checks without a game client, runtime data, private logs or a save."""
 import argparse
+import itertools
 from pathlib import Path
 import runpy
 import sys
@@ -10,12 +11,13 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-for profile in ("h111", "h113"):
+for profile in ("h111", "h113", "h314"):
     sys.path.insert(0, str(ROOT / "profiles" / profile / "server"))
 
 import antonio
 import osiris
 import prepare
+import sjur
 
 
 def session(role):
@@ -66,10 +68,61 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(a.resolve(2203, 3), 2203)
         self.assertIsNone(a.resolve(1841, 4))
 
+    def test_sjur_marked_bow_and_armor_priority(self):
+        s = session("h314")
+        s.monsters = {b"m": 1000.}
+        s.combat.numbers = itertools.count(1)
+        s.abilities.known = {"SkillLite_skillData": {sjur.V: {"button": 9}, sjur.EXTRA: {"button": 0}}}
+
+        def damage(target, hit, amount, weak=False, how=None):
+            s.monsters[target] -= amount
+
+        s.damage = damage
+        a = sjur.Sjur(s)
+        with patch.object(sjur.time, "monotonic", return_value=10.) as clock:
+            a.weapon(b"m", {}, 100., False, "aw11c01")
+            self.assertEqual((s.monsters[b"m"], a.reserve), (900., 0))
+            a.add(b"m", sjur.MARK, sjur.MARK_TIME)
+            a.weapon(b"m", {}, 100., False, "aw11c01")
+            self.assertEqual((s.monsters[b"m"], a.reserve), (800. - sjur.MASTERY_BASE, 1))
+            buttons = s.abilities.known["SkillLite_skillData"]
+            self.assertEqual((buttons[sjur.V]["button"], buttons[sjur.EXTRA]["button"]), (0, 9))
+            clock.return_value += sjur.RESERVE_TIME + .1
+            a.tick(clock.return_value)
+            self.assertEqual((buttons[sjur.V]["button"], buttons[sjur.EXTRA]["button"]), (9, 0))
+            self.assertEqual(a.reserve, 0)
+
+    def test_sjur_super_ignores_late_and_duplicate_hits(self):
+        s = session("h314")
+        s.monsters = {b"m": 5000., b"n": 5000.}
+        s.combat.numbers = itertools.count(1)
+        s.combat.skilled = lambda place: 1.
+        s.abilities.leaving, s.abilities.until = False, 20.
+        s.abilities.own = {}
+        s.abilities.cast = lambda *args: None
+
+        def damage(target, hit, amount, how=None):
+            s.monsters[target] -= amount
+
+        s.damage = damage
+        a = sjur.Sjur(s)
+        with patch.object(sjur.time, "monotonic", return_value=10.):
+            a.enter()
+            a.event(1, {1: 10, 10: sjur.SHOT})
+            a.event(5, {1: 10, 57: 3})
+            a.event(2, {1: 12, 3: 10, 11: 698})
+            a.contact(12, b"m", {})
+            a.event(2, {1: 14, 3: 12, 11: 700})
+            a.contact(14, b"m", {})
+            self.assertEqual(s.monsters[b"m"], 5000. - sjur.SHOT_BASE)
+            a.exit()
+            a.contact(12, b"n", {})
+            self.assertEqual(s.monsters[b"n"], 5000.)
+
 
 class ProfileTests(unittest.TestCase):
     def test_patch_and_roster(self):
-        rows = {k: {"isFormal": k == "h308"} for k in ("h111", "h113", "h114", "h308", "h999")}
+        rows = {k: {"isFormal": k == "h308"} for k in ("h111", "h113", "h114", "h308", "h314", "h999")}
         deps = dict(abilities=NS(), combat=NS(table=lambda name: rows), gate=NS(), rewards=NS())
         with tempfile.TemporaryDirectory() as scratch, patch.dict(sys.modules, deps):
             for role in prepare.PROFILES:
@@ -78,9 +131,9 @@ class ProfileTests(unittest.TestCase):
                     prepare.prepare(role, SOURCE, dest)
                     self.assertFalse((dest / "runtime").exists())
                     ns = runpy.run_path(str(dest / "server" / "characters.py"))
-                    expected = {"h114", "h308"}
-                    if role != "tdb114":
-                        expected.add(role)
+                    expected = {"h308", "h114" if role == "tdb114" else role}
+                    if role in ("h111", "h113"):
+                        expected.add("h114")
                     self.assertEqual(set(ns["everybody"]()), expected)
                     with self.assertRaises(FileExistsError):
                         prepare.prepare(role, SOURCE, dest)
@@ -91,5 +144,5 @@ if __name__ == "__main__":
     parser.add_argument("--server", type=Path, help="also check patches against the pinned upstream server/")
     SOURCE = parser.parse_args().server
     if not SOURCE:
-        ProfileTests = unittest.skip("supply --server for the three roster checks")(ProfileTests)
+        ProfileTests = unittest.skip("supply --server for the patch and roster checks")(ProfileTests)
     unittest.main(argv=[sys.argv[0]], verbosity=2)

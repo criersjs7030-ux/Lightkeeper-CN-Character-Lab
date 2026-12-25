@@ -13,6 +13,7 @@ PROFILES = {
     "h111": ("server/antonio.py", "test_skill_loop.py"),
     "h113": ("server/osiris.py", "server/osiris_native.py", "server/osiris_effects.py",
              "test_skill_loop.py", "Relic113.cs", "build-panel.ps1"),
+    "h314": ("server/sjur.py", "test_skill_loop.py"),
     "tdb114": (),
 }
 # Git blob IDs from the six affected upstream files. Normalize checkout newlines.

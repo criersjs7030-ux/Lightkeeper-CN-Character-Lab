@@ -1,0 +1,190 @@
+diff --git a/server/abilities.py b/server/abilities.py
+--- a/server/abilities.py
++++ b/server/abilities.py
+@@ -14,6 +14,7 @@
+ 
+ import combat
+ import prologue
++from sjur import Sjur
+ 
+ KEY_ID, KEY_PARENT, KEY_SPELL = 1, 3, 11  # USkillLiteContextKey.LogicContextKeyCode
+ SUPER_ENERGY, SUPER_SHOOT = 10, 60  # UConst.FireTypeEnum.TRANSFORM_POWER and SUPER_POWER_SHOOT: what the buttons of the Super
+@@ -92,6 +93,8 @@
+     for skill in first:  # Tan-2 has three for one button, and which one it is depends on her passive skill
+         if buttons.get(skill, 0) < 0:
+             buttons[skill] = next(b for b in ABILITY_BUTTONS if b not in buttons.values())
++    if role == 'h314':
++        buttons.update({1243: 0, 1206: 0, 1867: 0, 1218: 0, 1219: 0, 1220: 0})
+     return buttons or {prologue.MELEE_SKILL: info(prologue.MELEE_SKILL).get("buttonEnum", 0)}
+ 
+ 
+@@ -106,6 +109,7 @@
+     """Those of a session's player."""
+     def __init__(self, session):
+         self.session = session
++        self.sjur = Sjur(session)
+         self.own, self.known = {}, {}  # the skills of the character, and those that the client has got from us
+         self.spells, self.skills = {}, {}  # the number of an effect -> its spell, and the skill it comes from
+         self.swung, self.blow = 0.0, 1.0  # the last heavy blow with a sword, and how much of a light one it was
+@@ -118,17 +122,21 @@
+ 
+     def first(self, role, weapon):
+         """The skills for the login."""
++        self.sjur.reset()
+         self.own = of(role)
+         self.known = prologue.skills([*shots(weapon), *self.own], buttons=self.own)
++        self.sjur.loadout(self.known)
+         return self.known
+ 
+     def become(self, role, weapon):
++        self.sjur.reset()
+         self.own = of(role)
+         self.hold(weapon)
+ 
+     def hold(self, weapon):
+         """The player has this weapon in his hands: its skills and those of the character are the ones he has now."""
+         new = prologue.skills([*shots(weapon), *self.own], buttons=self.own)
++        self.sjur.loadout(new)
+         maps = [(name, new.get(name, {}), self.known.get(name, {})) for name in ("SkillLite_skillData", "Slot_slotData")]
+         for name, now, before in maps:
+             for key in before:
+@@ -229,11 +237,13 @@
+     @property
+     def guard(self):
+         """How much of a hit gets through to the player."""
+-        return SUPER_GUARD if self.form else 1.0
++        return self.sjur.guard() * (SUPER_GUARD if self.form else 1.0)
+ 
+     def enter(self, new):
+         """The Super begins. A button shows the last skill it was given, so the fire button now has its attack."""
+         self.form, self.until = new, time.monotonic() + new["keepEnergy"]
++        if new["skillID"] == 1223:
++            self.sjur.enter()
+         full = float(new["maxEnergy"])
+         self.set("Slot_slotData", SUPER_ENERGY, value={
+             "fireType": SUPER_ENERGY, "skillID": 0, "curEnergy": full, "maxEnergy": full, "useEnergy": 0.0,
+@@ -247,6 +257,7 @@
+ 
+     def tick(self, now):
+         """Ten times a second."""
++        self.sjur.tick(now)
+         for enemy, (until, again, cost, skill) in list(self.fires.items()):
+             if self.session.monsters.get(enemy, 0) <= 0:  # the client puts out the fires of the dead
+                 del self.fires[enemy]
+@@ -267,6 +278,8 @@
+         """The Super is over: the client has said so, or did not answer."""
+         if self.form:
+             old, self.form, self.leaving = self.form, None, False
++            if old["skillID"] == 1223:
++                self.sjur.exit()
+             self.blows.clear()
+             self.session.entity_call("SuperAbility.ExitTransformServer", old["TransformID"], eid=self.session.avatar_id)
+             self.session.set_props(self.session.avatar_id, {"SuperAbility_preExiting": False, "SuperAbility_transformID": 0})
+diff --git a/server/characters.py b/server/characters.py
+--- a/server/characters.py
++++ b/server/characters.py
+@@ -16,7 +16,7 @@
+ @functools.lru_cache(None)
+ def everybody():
+     """The characters of the game: role -> RoleData. (The others are for a trial or a mission, or were never finished.)"""
+-    return {role: data for role, data in combat.table("RoleData").items() if role[0] == "h" and data.get("isFormal")} or {WOLF: {}}
++    return {role: data for role, data in combat.table("RoleData").items() if role == "h314" or (role[0] == "h" and data.get("isFormal"))} or {WOLF: {}}
+ 
+ 
+ def relic(role):
+diff --git a/server/enemies.py b/server/enemies.py
+--- a/server/enemies.py
++++ b/server/enemies.py
+@@ -169,17 +169,24 @@
+     """The enemies that a session's player can meet."""
+     def __init__(self, session):
+         self.session, self.groups = session, []
++        self.practice314 = False
+         self.ground, self.trail = ground.Ground(), collections.deque(maxlen=int(LAG / STEP))  # where the player was a moment ago
+         self.safe = None  # where no enemy saw the player the last time
+         self.since, self.scripts, self.shown = 0.0, [], {}  # DRGATE_LEVELS: what is still to load; who shows his blows, until when
+ 
+     def leave(self):
+         """The player travels. The client drops the enemies by itself."""
++        self.practice314 = False
+         self.groups, self.shown, self.ground = [], {}, ground.Ground()
+         self.trail.clear()
+ 
+     def arrive(self):
+         self.since, self.safe = time.monotonic(), self.session.position
++        self.practice314 = (os.environ.get("DRGATE_SJUR_RANGE") == "1" and
++                            self.session.characters.role == "h314" and self.session.spaceno == 100201)
++        if self.practice314:
++            self.groups.clear()
++            return
+         self.groups += level_groups(self.session.spaceno) if combat.table("BasePrefab/MonsterPrefab") else []
+         if os.environ.get("DRGATE_LEVELS") == "1":
+             armed, scripts = self.session.strikes.needs()
+@@ -351,6 +358,15 @@
+         """Ten times a second."""
+         player, now, moved = self.session.position, time.monotonic(), []
+         if player is None:
++            return
++        if self.practice314:
++            # Only the practice launcher uses stationary PvE targets. Both still
++            # need native collision reports and use the ordinary combat HP path.
++            if self.session.arrived and not self.groups and now - self.since > 1.2:
++                x,y,z = player
++                for dx,dz in ((-.27,4.15),(3.45,5.35)):
++                    self.add("Common_Fallen_Captain_Rifle_Head", [x+dx, y, z+dz], 180., 50000.)
++                self.session.log("h314 practice two stationary targets hp=50000")
+             return
+         if not self.session.arrived:
+             self.lose(now)
+@@ -393,6 +409,8 @@
+                 if e.arrival and now > e.arrives:
+                     self.arrived(e)
+                 self.session.combat.go_on(e, now)
++                if self.session.abilities.sjur.stunned(e.eid, now):
++                    continue
+                 if e.way:
+                     moved.append(self.advance(e, group.alert))
+                 if group.alert:
+diff --git a/server/prologue.py b/server/prologue.py
+--- a/server/prologue.py
++++ b/server/prologue.py
+@@ -288,6 +288,7 @@
+ 
+     def begin_mission(self, dungeon):
+         """The player is on the way to another place. dungeon: DungeonData key, None in the open world."""
++        self.abilities.sjur.reset()
+         before, self.mission, self.step = self.mission, dungeon if story_of(dungeon) else None, -1
+         if self.mission or before and not dungeon:  # else the client goes on showing the quest, not the objectives of the mission
+             self.set_props(self.avatar_id, {"Dungeon_dgNo": self.mission or 0})
+@@ -761,6 +762,9 @@
+                 elif self.sparrow.eid in reached:
+                     self.combat.hit(data.get(KEY_ID), self.sparrow)
+                 continue
++            sjur = self.abilities.sjur if not self.beginner and self.characters.role == "h314" else None
++            if sjur and sjur.event(command, data):
++                continue
+             if command == CMD_START and data.get(KEY_SKILL) == FLAMES_SKILL:
+                 self.unfreeze()
+             if command == CMD_START and data.get(KEY_SKILL) != JUMP_SKILL:
+@@ -785,6 +789,8 @@
+                         if data.get(KEY_ID) not in self.abilities.spells:
+                             self.shoot(monster, hit, grenade)
+                     else:
++                        if sjur and sjur.contact(data.get(KEY_ID), monster, hit):
++                            continue
+                         share = self.abilities.hit(data.get(KEY_ID), monster, hit)
+                         if share:
+                             self.shoot(monster, hit, grenade, share)
+@@ -793,7 +799,11 @@
+         if self.slot in self.ammo and (enemy := self.enemies.find(monster)):
+             uid, weapon, *_ = self.ammo[self.slot]
+             mine = self.weapons.get(uid, {"weaponID": weapon})
+-            self.damage(monster, hit, *self.combat.strength(mine, grenade, enemy.prefab_id, hit, share), how=weapon)
++            amount, weak = self.combat.strength(mine, grenade, enemy.prefab_id, hit, share)
++            if not self.beginner and self.characters.role == "h314":
++                self.abilities.sjur.weapon(monster, hit, amount, weak, weapon)
++            else:
++                self.damage(monster, hit, amount, weak, how=weapon)
+ 
+     def strike(self, start, direction, length, width, amount, most=None):
+         """A blow the client leaves to the server: it hurts the enemies (the `most` nearest) that are less than

@@ -18,6 +18,7 @@
 !/profiles/h113/server/osiris_native.py
 !/profiles/h113/Relic113.cs
 !/profiles/h113/build-panel.ps1
+!/profiles/h314/server/sjur.py
 **/runtime/
 **/restore/
 **/dump/
