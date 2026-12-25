@@ -1,0 +1,25 @@
+# Publish source only. Keep any local runs, game files and profiles private.
+*
+!*/
+!/.gitignore
+!/.gitattributes
+!/LICENSE
+!/NOTICE.md
+!/README.md
+!/README.zh-CN.md
+!/prepare.py
+!/check.py
+!/profiles/*/integration.patch
+!/profiles/*/run.py
+!/profiles/*/test_skill_loop.py
+!/profiles/h111/server/antonio.py
+!/profiles/h113/server/osiris.py
+!/profiles/h113/server/osiris_effects.py
+!/profiles/h113/server/osiris_native.py
+!/profiles/h113/Relic113.cs
+!/profiles/h113/build-panel.ps1
+**/runtime/
+**/restore/
+**/dump/
+**/evidence/
+**/__pycache__/

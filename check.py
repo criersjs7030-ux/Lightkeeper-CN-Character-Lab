@@ -1,0 +1,95 @@
+"""Run offline checks without a game client, runtime data, private logs or a save."""
+import argparse
+from pathlib import Path
+import runpy
+import sys
+import tempfile
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+for profile in ("h111", "h113"):
+    sys.path.insert(0, str(ROOT / "profiles" / profile / "server"))
+
+import antonio
+import osiris
+import prepare
+
+
+def session(role):
+    return NS(avatar_id=b'p', characters=NS(role=role), arrived=True, beginner=False,
+              position=(0, 0, 0), combat=NS(dead=False), log=lambda text: None,
+              abilities=NS(known={}, form=None, charge=lambda *args: None))
+
+
+class ModuleTests(unittest.TestCase):
+    def test_nourish_boundaries(self):
+        a = antonio.Antonio(session("h111"))
+        self.assertEqual((a.energy, a.state), (50, antonio.ACTIVE))
+        for delta, expected in [(50, antonio.RESTLESS), (50, antonio.OVERLOAD),
+                                (-50, antonio.OVERLOAD), (-1, antonio.ACTIVE), (-99, 0)]:
+            a.change(delta, "test", 1.)
+            self.assertEqual(a.state, expected)
+        self.assertFalse(a.allow(antonio.SHAPE))
+        a.change(3, "test", 2.)
+        self.assertTrue(a.allow(antonio.SHAPE))
+
+    def test_construct_and_recall(self):
+        a = antonio.Antonio(session("h111"))
+        self.assertFalse(a.allow(antonio.RECALL))
+        self.assertEqual(a.button_skill(antonio.CREATE, 7), antonio.CREATE)
+        a.construct = object()
+        self.assertEqual(a.button_skill(antonio.CREATE, 8), antonio.RECALL)
+        a.started[8] = True
+        self.assertIsNone(a.button_skill(antonio.CREATE, 8))
+
+    def test_osiris_branches_and_timeout(self):
+        a = osiris.Osiris(session("h113"))
+        with patch.object(osiris.time, "monotonic", return_value=10.) as clock:
+            for opening, pair in ((1841, (1842, 1845)), (1848, (1849, 1851))):
+                a.switch(opening)
+                self.assertEqual(tuple(a.resolve(k, 1) for k in (1841, 1848)), pair)
+            clock.return_value = 21.
+            self.assertEqual(a.resolve(1841, 1), 1841)
+            self.assertEqual(a.mode, 0)
+
+    def test_osiris_energy_and_super(self):
+        a = osiris.Osiris(session("h113"))
+        a.change(-1000, "test", 0.)
+        self.assertEqual(a.energy, 0)
+        a.change(1000, "test", 1.)
+        self.assertEqual(a.energy, 200)
+        self.assertIsNone(a.resolve(2203, 2))
+        a.s.abilities.form = {"skillID": 171}
+        self.assertEqual(a.resolve(2203, 3), 2203)
+        self.assertIsNone(a.resolve(1841, 4))
+
+
+class ProfileTests(unittest.TestCase):
+    def test_patch_and_roster(self):
+        rows = {k: {"isFormal": k == "h308"} for k in ("h111", "h113", "h114", "h308", "h999")}
+        deps = dict(abilities=NS(), combat=NS(table=lambda name: rows), gate=NS(), rewards=NS())
+        with tempfile.TemporaryDirectory() as scratch, patch.dict(sys.modules, deps):
+            for role in prepare.PROFILES:
+                with self.subTest(role=role):
+                    dest = Path(scratch) / role
+                    prepare.prepare(role, SOURCE, dest)
+                    self.assertFalse((dest / "runtime").exists())
+                    ns = runpy.run_path(str(dest / "server" / "characters.py"))
+                    expected = {"h114", "h308"}
+                    if role != "tdb114":
+                        expected.add(role)
+                    self.assertEqual(set(ns["everybody"]()), expected)
+                    with self.assertRaises(FileExistsError):
+                        prepare.prepare(role, SOURCE, dest)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server", type=Path, help="also check patches against the pinned upstream server/")
+    SOURCE = parser.parse_args().server
+    if not SOURCE:
+        ProfileTests = unittest.skip("supply --server for the three roster checks")(ProfileTests)
+    unittest.main(argv=[sys.argv[0]], verbosity=2)

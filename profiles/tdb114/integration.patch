@@ -1,0 +1,12 @@
+diff --git a/server/characters.py b/server/characters.py
+--- a/server/characters.py
++++ b/server/characters.py
+@@ -16,7 +16,7 @@
+ @functools.lru_cache(None)
+ def everybody():
+     """The characters of the game: role -> RoleData. (The others are for a trial or a mission, or were never finished.)"""
+-    return {role: data for role, data in combat.table("RoleData").items() if role[0] == "h" and data.get("isFormal")} or {WOLF: {}}
++    return {role: data for role, data in combat.table("RoleData").items() if role == "h114" or (role[0] == "h" and data.get("isFormal"))} or {WOLF: {}}
+ 
+ 
+ def relic(role):
