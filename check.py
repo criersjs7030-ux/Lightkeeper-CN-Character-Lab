@@ -149,7 +149,12 @@ class ModuleTests(unittest.TestCase):
             opts, extra = parse(["--range113", *flags, "--mouse"])
             self.assertEqual(opts.tips, expected)
             self.assertTrue(opts.range113)
+            self.assertFalse(opts.graphics113)
             self.assertEqual(extra, ["--mouse"])
+        opts, extra = parse(["--graphics113", "--tips", "off", "--mouse"])
+        self.assertTrue(opts.graphics113)
+        self.assertEqual(opts.tips, "off")
+        self.assertEqual(extra, ["--mouse"])
 
     def test_osiris_catalogue(self):
         from string import Formatter

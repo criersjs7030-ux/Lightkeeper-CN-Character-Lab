@@ -11,7 +11,7 @@ This directory contains the pose corrections and shader functions from the local
 
 ## Host requirements
 
-The reference rig uses metres and Y up. The shader's vertex ranges, joint numbers, hand anchor, rest-space pivots and release position are specific to that rig. Retarget them for your own geometry. The model, game data, skeletal animation, textures and renderer are outside this repository.
+The reference rig uses metres and Y up. The shader's vertex ranges, joint numbers, hand anchor, rest-space pivots and release position are specific to that rig. Retarget them for your own geometry. Follow the [standalone build guide](../preview) to regenerate the model and motion locally, then use the [renderer](../render). The repository contains no game files, model, textures or source motion archive.
 
 Each slot has 1,024 floats. Rows 0–3 are view-projection rows, 4–6 the object transform, and 7 contains the eye position and render mode. The 68 joint matrices start at float 32. Each contains three rows of four floats. Supply a fresh animated pose every frame. Call `h113_idle(pose, seconds, preview113)` once after animation and before rotating the model for the camera. Use the same clock for the idle and effects. Enable the crystal only for the h113 preview.
 

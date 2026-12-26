@@ -1,0 +1,4 @@
+numpy==2.3.5
+moderngl==5.12.0
+pyglet==2.1.11
+Pillow>=10.4

@@ -16,6 +16,18 @@ This repository contains **seven separate test profiles** for the Chinese client
 
 Each profile has its own test session. Roster switching, progression and parts of the skill interactions are still incomplete. The server rules are local interpretations.
 
+## Reproduce the Osiris model
+
+**[Start with the standalone viewer](profiles/h113/preview)** to check the 12-second idle, palm crystal, feather motion and Solar material. Download [Virtue3d's original #2 package on VRCMods](https://vrcmods.com/item?id=8464) and the [KinemIQ GLB motion pack](https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0). The builder checks both files and generates the meshes, textures and motion locally. The avatar page credits Bungie. The two CC0 animation tracks are from Quaternius and KinemIQ.
+
+To use it in the CN practice range, follow these steps in order.
+
+1. Finish the viewer build and keep the output folder. [Model conversion details](profiles/h113/model_build) explain the optional reference pose.
+2. Use the [shared-card installer](profiles/h113/roster) in a **fresh test profile** if you want the star next to Tan-2's name to switch between Tan-2 and Osiris. For Osiris alone, the original h113 installer below also works. Both require [your own CN runtime and matching tables](#whats-needed-for-integration).
+3. Build the [optional PC renderer](profiles/h113/lightkeeper) and install it in that profile. The graphics and server checkouts use **different pinned revisions**. Run `python -I -B run.py --range113 --graphics113` in the prepared directory. Omit `--graphics113` to keep the original renderer.
+
+The shared slot still has Tan-2's native name and portrait. It keeps the loadouts separate and blocks equipment changes and shared-card upgrades. The private V12 overlays and progression features are outside this build. Treat the graphics integration as experimental.
+
 ## Osiris on the practice range
 
 The h113 profile now shows **English combat prompts by default**. In a prepared h113 directory run `python -I -B run.py --range113`. Add `--tips zh` for Chinese or `--tips off` to hide skill prompts while keeping damage numbers. `--quiet-tips` also turns them off. The setting covers this profile's messages. The CN client's menus, quest tracker, voice subtitles and optional relic panel keep their own language.
@@ -34,7 +46,7 @@ Press the second key within ten seconds. Each completed branch costs 40 Solar en
 
 The phoenix carries a summon source. Hosts can implement `session.osiris_summon_bonus(source, target)` to return a fractional bonus such as `0.25` for 25%. The default bonus is zero. The private build's artifact system is separate.
 
-The [idle and shader source](profiles/h113/presentation) covers the palm crystal, its 144 fragments, the collar correction and the feather motion. It requires a compatible renderer, rig and idle clip. Running the server profile alone will not change the model or add the local V12 roster interface.
+The [idle and shader source](profiles/h113/presentation) covers the palm crystal, its 144 fragments, the collar correction and the feather motion. The [render adapter](profiles/h113/render) supports a standalone preview and a Vulkan host. The server profile alone uses the character model from your client.
 
 ## H315 on the practice range
 

@@ -35,6 +35,8 @@ def check_port(port, kind):
 def parse(argv=None):
     parser = argparse.ArgumentParser(description="Isolated CN Osiris practice profile")
     parser.add_argument("--range113", action="store_true", help="Use the practice range")
+    parser.add_argument("--graphics113", action="store_true",
+                        help="Use the optional local h113 renderer and rig in this profile")
     tips = parser.add_mutually_exclusive_group()
     tips.add_argument("--tips", choices=("en", "zh", "off"), default="en",
                       help="Osiris combat prompts (default: en)")
@@ -61,10 +63,14 @@ def main():
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
     except OSError:
         raise RuntimeError("Close the existing Osiris session before starting another one.") from None
-    required = (LOADER, PY, SSL, ROOT/"toolchain/openssl.cnf", TEST/"server/drserver.py",
+    loader = TEST / "drloader-h113.exe" if options.graphics113 else LOADER
+    required = (loader, PY, SSL, ROOT/"toolchain/openssl.cnf", TEST/"server/drserver.py",
                 ROOT/"dump/apk/base.apk", ROOT/"dump/apk/lib/x86_64/libGame.so",
                 ROOT/"dump/apk/lib/x86_64/libNgSocialNet.so",
                 ROOT/"dump/data/com.netease.g108na/files/LocalData/Patch/Patch.mpk")
+    if options.graphics113:
+        required += tuple(TEST / "rig" / name for name in
+                          ("actor.dat", "atlas.rgba", "normal.rgba", "emission.rgba", "fire_mesh.dat"))
     for f in required:
         if not f.is_file():
             raise FileNotFoundError("Missing file " + str(f))
@@ -80,6 +86,13 @@ def main():
         env["DRGATE_LEVELS"] = "1"
     env["DRGATE_RELIQUARY"] = "113"
     env["DRGATE_OSIRIS_TIPS"] = options.tips
+    client_env = {k: v for k, v in os.environ.items() if k != "DRGATE_H113_RENDER"}
+    marker = OUTPUT / "portrait.owner"
+    if options.graphics113:
+        client_env["DRGATE_H113_RENDER"] = "1"
+        # A roster server chooses the owner on login. The single-character
+        # practice profile always starts with Osiris.
+        marker.write_text("" if env.get("DRGATE_OSIRIS_OWNER") else "h113", encoding="ascii")
     panel = TEST / "Relic113.exe"
     menu = OUTPUT / "relic113.menu"
     menu.write_text("closed", encoding="utf-8")
@@ -111,12 +124,12 @@ def main():
                 if time.monotonic() > deadline:
                     raise RuntimeError("The local server timed out during startup.")
                 time.sleep(0.2)
-            cmd = [str(LOADER), "--lib-dir", r"..\..\..\dump\apk\lib\x86_64", "--data-root", "runtime",
+            cmd = [str(loader), "--lib-dir", r"..\..\..\dump\apk\lib\x86_64", "--data-root", "runtime",
                    "--dump-root", r"..\..\..\dump", "--apk", r"..\..\..\dump\apk\base.apk", "--server", str(port),
                    "--run-seconds", str(seconds)]
             if "--touch-keys" not in args and "--mouse" not in args:
                 cmd.append("--mouse")
-            with subprocess.Popen(cmd+args, stdin=subprocess.DEVNULL, stdout=co, stderr=subprocess.STDOUT,
+            with subprocess.Popen(cmd+args, env=client_env, stdin=subprocess.DEVNULL, stdout=co, stderr=subprocess.STDOUT,
                                   creationflags=FLAG) as client:
                 view = None
                 if panel.is_file() and (TEST / 'relic113.json').is_file():
@@ -138,6 +151,8 @@ def main():
             if server.poll() is None:
                 server.terminate()
             server.wait(timeout=10)
+            if options.graphics113 or env.get("DRGATE_OSIRIS_OWNER"):
+                marker.write_text("", encoding="ascii")
             lock.close()
 
 
