@@ -53,7 +53,7 @@ Choose the [roster variant](../roster) if you intend to switch characters. It up
 
 1. In the practice range, switch to third person. Look for `h113 renderer owner 113`, `h113 ready` and `h113 model pass 39021` in the loader log. In first person check the gloves and sleeves.
 2. If the host exposes the matching overview, look for `h113 model pass 15762`. A twelve-second idle uses the generated hand and neck pose, waving feathers and crystal. The camera assumes a 16:9 overview.
-3. Try Daybreak in third person to inspect the solar material and lower robe. The model component handles geometry and lighting. Damage and skill timing come from the server.
+3. Try Daybreak in third person to inspect the solar material and lower robe. As the camera pulls back, some CN builds switch from the 39,021-index body to a 27,153-index version. The second body uses a different joint order. Both the visible actor and its Solar layer use the matching palette. Check for `h113 solar` with `part=39021` or `part=27153` and a nonzero index count. Damage and skill timing come from the server.
 4. With the optional roster profile, switch back to Tan and check that the marker changes. A fresh launch without the graphics option always selects the standard loader.
 
 ## Scope and limitations
@@ -61,3 +61,5 @@ Choose the [roster variant](../roster) if you intend to switch characters. It up
 The code uses the open-source loader's existing Vulkan command recording and mapped uniform buffers. A draw must match the known CN mesh, shader pipeline and vertex layout. A different client revision can produce no match. The matched actor is identified by the profile marker and draw signatures, so multiple copies of the same actor on screen cannot be distinguished reliably. The dedicated single-character test is the baseline.
 
 The model adapter has no custom UI, preview selection tracker, camera controls, private save integration or alternate combat animations. Entry effects and first-person transitions can still show parts of the host character. The reference idle is independent of the client's menu animation. Test this experimental build separately before adding optional roster changes.
+
+After updating the renderer source, generate a fresh loader directory, rebuild and install the resulting executable in a separate practice profile. The camera-distance fix reuses the original local mesh, texture and animation outputs.

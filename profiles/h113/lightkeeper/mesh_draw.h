@@ -31,9 +31,15 @@ static const float *m_pose(void){return m_pose_buffer(6340);}
 // Confirm the corresponding base draw before substituting geometry. The sword
 // and the independent particle systems retain their own draw calls.
 typedef struct {long sequence; VkBuffer vb,ib; VkDeviceSize vo,io;} actor_draw;
-static _Thread_local actor_draw base_part[3];
+static _Thread_local actor_draw base_part[6];
 static _Thread_local long last_solar;
-static int m_part(unsigned n){return n==39021?0:n==4656?1:2;}
+static int m_part(unsigned n){
+    switch(n){
+    case 39021:return 0; case 4656:return 1; case 17982:return 2;
+    case 27153:return 3; case 3360:return 4; case 6006:return 5;
+    default:return -1;
+    }
+}
 // Draw the cutout silhouette using the caller's lighting pass and animation.
 // A reduced skeleton can supply its own compact stream of skin weights.
 static bool m_cutout(VkCommandBuffer cb,unsigned streams,VkBuffer skin,VkDeviceSize skin_offset,bool double_side){
@@ -50,16 +56,18 @@ static bool m_cutout(VkCommandBuffer cb,unsigned streams,VkBuffer skin,VkDeviceS
     M_FN(CmdBindIndexBuffer)(cb,mr.ibo,mr.ib,mr.it);
     return true;
 }
-static bool m_solar(VkCommandBuffer cb,unsigned n,long seq,unsigned streams){
-    actor_draw a=base_part[m_part(n)];
+static bool m_solar(VkCommandBuffer cb,unsigned n,long seq,unsigned streams,int part){
+    actor_draw a=base_part[part];
     if(a.sequence!=seq || a.vb!=mr.vbo[0] || a.ib!=mr.ibo || a.vo!=mr.vb[0] || a.io!=mr.ib)
         return false;
     if((streams&5)!=5 || !gpu.fire_i)return false;
-    if(n==39021){
-        if(!m_cutout(cb,streams,gpu.solar.buf,40ull*gpu.fire_v,false))return false;
+    bool body=part==0 || part==3;
+    if(body){
+        VkDeviceSize offset=part==3 ? gpu.lod_skin : 40ull*gpu.fire_v;
+        if(!m_cutout(cb,streams,gpu.solar.buf,offset,false))return false;
         last_solar=seq;
     }
-    if(seq%30==0)LOGI("M8 solar seq=%ld part=%u indices=%u",seq,n,n==39021?gpu.fire_i:0);
+    if(seq%30==0)LOGI("h113 solar seq=%ld part=%u indices=%u",seq,n,body?gpu.fire_i:0);
     return true;
 }
 // The field shadow draw comes before the actor's color pass. Its own
@@ -156,19 +164,21 @@ static bool m_draw(VkCommandBuffer cb,unsigned n,unsigned instances,unsigned sta
     }
     if(n==24264 && stowed && p.vs==0x241f254f && p.fs==0x0b1ed367 && p.colors==5)return true;
 
-    const bool field=n==39021 || n==4656 || n==17982;
+    const int part=m_part(n);
+    const bool field=part>=0;
     const bool preview=n==15762 || n==17814 || n==16899 || n==1152;
     if(!field && !preview)return false;
     if(preview && p.vs==0xcf8d1b62 && p.fs==0xf8c24a6f &&
        overview_frame>0 && seq>=overview_frame && seq-overview_frame<=1) return true;
-    if(field && p.fireStreams)return m_solar(cb,n,seq,p.fireStreams);
+    if(field && p.fireStreams)return m_solar(cb,n,seq,p.fireStreams,part);
     if(!p.replacement || p.vs!=0x3e207b6e || p.fs!=0x76e5588e)return false;
+    if(part>=3 && (p.stride!=24 || p.colors!=5))return false;
     const float *u=m_pose();
     if(!u)return false;
-    if(field)base_part[m_part(n)]=(actor_draw){seq,mr.vbo[0],mr.ibo,mr.vb[0],mr.ib};
+    if(field)base_part[part]=(actor_draw){seq,mr.vbo[0],mr.ibo,mr.vb[0],mr.ib};
     // The menu emits separate upper and lower body draws. Submit the full
     // mesh once, on the upper-body draw. The first-person pass took priority.
-    if(n!=39021 && n!=15762)return true;
+    if(part!=0 && part!=3 && n!=15762)return true;
     const unsigned slot=m_slot();
     float *pose=(float*)(gpu.pose.data+slot*4096);
     if(preview) {
@@ -178,7 +188,10 @@ static bool m_draw(VkCommandBuffer cb,unsigned n,unsigned instances,unsigned sta
         InterlockedExchange(&overview_frame,0);
         memcpy(pose,u+1556,28*sizeof(float));
         memcpy(pose+28,u+4,3*sizeof(float));
-        memcpy(pose+32,u+20,68*48);
+        if(part==3){
+            for(unsigned j=0;j<68;++j)
+                memcpy(pose+32+12*j,u+20+12*lod_joint[j],48);
+        } else memcpy(pose+32,u+20,68*48);
         bool solar=last_solar>0 && seq>=last_solar && seq-last_solar<=1;
         h113_field(pose,m_time(),solar?-1:0);
     }

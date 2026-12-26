@@ -4,10 +4,21 @@
 #define M_FN(x) ((PFN_vk##x)model_proc(model_dev,"vk" #x))
 #define M_REQUIRE(cmd) do {VkResult result_=(cmd);if(result_!=VK_SUCCESS){LOGW("h113 %s returned %d",#cmd,result_);return false;}}while(0)
 typedef struct {VkDeviceMemory mem;VkBuffer buf;unsigned char *data;} mbuf;
+// The more distant camera can switch from the 39021-index body to 27153.
+// The latter has 71 palette entries in a different order. Match the common
+// joints through the shadow pose and the four remaining ring-finger joints
+// by their articulation centres. The result indexes the 27153 palette.
+static const uint8_t lod_joint[68]={
+    39, 8,15,50,30,21,24, 6,25,52, 2,49,41,48,19,62,
+     9,65,42,26,13,59,57,27,43, 1,29, 3,55,16,44, 7,
+    11,63,28,12,60,38,56,46,47,61,58,53,37,54,18,10,
+    22,20,51,17,31,32,23,33,45,40, 5,35,36,64, 4, 0,
+    67,14,34,66
+};
 static struct {
     mbuf mesh,pose,tex,solar;
     uint32_t fire_v,fire_i;
-    VkDeviceSize shadow_skin;
+    VkDeviceSize shadow_skin, lod_skin;
     VkShaderModule vs,fs;
     VkPipelineLayout layout;
     VkDescriptorSet set;
@@ -55,7 +66,7 @@ static bool m_fire_init(void){
     // The depth-only material may discard back faces. Add the other
     // winding for this pass only so that thin cloth casts from both sides.
     const size_t skin_offset=(bytes+4ull*h[2]+7u)&~(size_t)7;
-    bool ok=m_alloc(&gpu.solar,skin_offset+8ull*h[1],VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_INDEX_BUFFER_BIT)
+    bool ok=m_alloc(&gpu.solar,skin_offset+16ull*h[1],VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_INDEX_BUFFER_BIT)
             &&fread(gpu.solar.data,1,bytes,f)==bytes && fgetc(f)==EOF;
     fclose(f);
     if(!ok)return false;
@@ -78,14 +89,18 @@ static bool m_fire_init(void){
     };
     const uint8_t *src=gpu.solar.data+40ull*h[1];
     uint8_t *dst=gpu.solar.data+skin_offset;
-    for(unsigned i=0;i<h[1];++i,src+=8,dst+=8){
+    uint8_t *lod=dst+8ull*h[1];
+    for(unsigned i=0;i<h[1];++i,src+=8,dst+=8,lod+=8){
         memcpy(dst,src,4);
+        memcpy(lod,src,4);
         for(unsigned j=4;j<8;++j){
             if(src[j]>=sizeof shadow_joint)return false;
             dst[j]=shadow_joint[src[j]];
+            lod[j]=lod_joint[src[j]];
         }
     }
     gpu.shadow_skin=skin_offset;
+    gpu.lod_skin=skin_offset+8ull*h[1];
     return true;
 }
 static bool m_init(void){
