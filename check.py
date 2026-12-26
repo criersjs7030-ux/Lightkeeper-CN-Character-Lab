@@ -11,10 +11,11 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-for profile in ("h111", "h113", "h209", "h314"):
+for profile in ("h110", "h111", "h113", "h209", "h314"):
     sys.path.insert(0, str(ROOT / "profiles" / profile / "server"))
 
 import antonio
+import crystal
 import osiris
 import prepare
 import sima
@@ -27,8 +28,8 @@ def session(role):
               abilities=NS(known={}, form=None, charge=lambda *args: None))
 
 
-def sima_session():
-    s = session("h209")
+def combat_session(role):
+    s = session(role)
     s.combat.numbers = itertools.count(1)
     s.combat.life = s.combat.full = {"shield": 200.}
     s.combat.skilled = lambda place: 1.
@@ -44,6 +45,61 @@ def sima_session():
 
 
 class ModuleTests(unittest.TestCase):
+    def test_crystal_orbs_and_projection(self):
+        s = combat_session("h110")
+        s.abilities.own, s.abilities.skills = {crystal.V: 1}, {}
+        a = crystal.Crystal(s)
+        weapons = NS(table=lambda name: {"bow": {"gunType": 11}})
+        with patch.object(crystal.time, "monotonic", return_value=10.), patch.dict(sys.modules, combat=weapons):
+            for root in range(1, 5):
+                a.event(1, {1: root, 10: crystal.V})
+                a.event(5, {1: root, 57: 3})
+            self.assertEqual(set(s.abilities.skills), {1, 2, 3})
+            self.assertAlmostEqual(a.orbs(10.), 0.)
+            self.assertAlmostEqual(a.orbs(24.), 100.)
+            # Both the direct hit and the splash reported the same target.
+            for effect, spell in ((6, 310), (7, 309)):
+                a.event(2, {1: effect, 3: 3, 11: spell})
+                a.contact(effect, b"m", {})
+            self.assertEqual(s.monsters[b"m"], 5000. - crystal.BITE)
+            self.assertTrue(a.has(b"m", crystal.MARK, 10.))
+            for _ in range(4):
+                a.weapon(b"m", {}, 1., False, "bow")
+            self.assertEqual((a.stacks, a.bank), (4, 100.))
+            a.weapon(b"m", {}, 1., False, "bow")
+            self.assertEqual(a.stacks, 0)
+            self.assertEqual(s.monsters[b"m"], 5000. - crystal.BITE - 5. - crystal.BONUS)
+
+    def test_crystal_lures_and_charged_beam(self):
+        s = combat_session("h110")
+        s.yaw = 0.
+        s.abilities.own = {crystal.Q: 1}
+        s.abilities.cast = lambda *args: None
+        s.abilities.until, s.abilities.leaving = 40., False
+        a = crystal.Crystal(s)
+        with patch.object(crystal.time, "monotonic", return_value=10.) as clock:
+            a.event(1, {1: 1, 10: crystal.Q})
+            a.event(23, {203: [[1, 1603]], 205: {17: "baitPosList", 18: [[0., .5, 0.]] * 3}})
+            a.event(5, {1: 1, 57: 3})
+            self.assertEqual(len(a.traps), 3)
+            clock.return_value = 11.
+            a.tick(11.)
+            self.assertTrue(a.stunned(b"m", 11.))
+            a.enter()
+            a.event(1, {1: 2, 10: crystal.BEAM})
+            clock.return_value = 13.
+            a.event(23, {203: [[2, 1538]], 205: {5: {"holdTime": 2.}}})
+            a.event(5, {1: 2, 57: 3})
+            a.event(2, {1: 3, 3: 2, 11: 314})
+            self.assertEqual(s.monsters[b"m"], 5000. - crystal.SHATTER)
+            for _ in range(2):
+                a.contact(3, b"m", {})
+            self.assertEqual(s.monsters[b"m"], 5000. - crystal.SHATTER - 2. * crystal.LASER * 1.25)
+            clock.return_value = 21.
+            a.tick(21.)
+            self.assertFalse(a.stunned(b"m", 21.))
+            self.assertFalse(a.traps)
+
     def test_nourish_boundaries(self):
         a = antonio.Antonio(session("h111"))
         self.assertEqual((a.energy, a.state), (50, antonio.ACTIVE))
@@ -86,7 +142,7 @@ class ModuleTests(unittest.TestCase):
         self.assertIsNone(a.resolve(1841, 4))
 
     def test_sima_ambush_collects_shards_and_bursts_once(self):
-        s = sima_session()
+        s = combat_session("h209")
         a = sima.Sima(s)
         a.casts[1] = sima.Cast(sima.Q, start=9., released=10.)
         with patch.object(sima.time, "monotonic", return_value=10.):
@@ -106,7 +162,7 @@ class ModuleTests(unittest.TestCase):
             self.assertEqual(a.cds[sima.Q], 22.)
 
     def test_sima_super_allows_three_releases_and_late_fragment(self):
-        s = sima_session()
+        s = combat_session("h209")
         s.abilities.skills = {}
         s.abilities.until, s.abilities.leaving = 25., False
         a = sima.Sima(s)
@@ -179,7 +235,7 @@ class ModuleTests(unittest.TestCase):
 
 class ProfileTests(unittest.TestCase):
     def test_patch_and_roster(self):
-        rows = {k: {"isFormal": k == "h308"} for k in ("h111", "h113", "h114", "h209", "h308", "h314", "h999")}
+        rows = {k: {"isFormal": k == "h308"} for k in ("h110", "h111", "h113", "h114", "h209", "h308", "h314", "h999")}
         deps = dict(abilities=NS(), combat=NS(table=lambda name: rows), gate=NS(), rewards=NS())
         with tempfile.TemporaryDirectory() as scratch, patch.dict(sys.modules, deps):
             for role in prepare.PROFILES:

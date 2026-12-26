@@ -2,10 +2,11 @@
 
 [中文说明](README.zh-CN.md) · [Project Lightkeeper](https://github.com/KIexster/Project-Lightkeeper) · [Upstream revision](https://github.com/KIexster/Project-Lightkeeper/commit/89713ed4c9ac79c00bde8b266a0b4f3935de156f)
 
-These are the **five separate experiments** behind my Sima Mir, Sjur Eido, Osiris, Antonio and TDB114 tests on the Chinese client. Thanks to the Project Lightkeeper contributors for making these experiments possible.
+This repository contains **six separate test profiles** for the Chinese client. Thanks to the Project Lightkeeper contributors for making these experiments possible.
 
 | Profile | Where to start | What still needs work |
 | --- | --- | --- |
+| [H110 · Crystal](profiles/h110) | [Decoys, marks and charged beam](profiles/h110/server/crystal.py), [combat tests](profiles/h110/test_skill_loop.py) | Placeholder name and borrowed model. Aggro, team effects and talents remain incomplete. |
 | [Sima Mir · h209](profiles/h209) | [Infestation, ambush, shards and Super](profiles/h209/server/sima.py), [regression tests](profiles/h209/test_skill_loop.py) | Solo test. Shard pickups are simulated. Damage, timing and some triggers are estimates. Mastery upgrades and several traits remain unverified. |
 | [Sjur Eido · h314](profiles/h314) | [Bow marks, armor, mastery and Super](profiles/h314/server/sjur.py), [hit and cooldown tests](profiles/h314/test_skill_loop.py) | Separate session. Damage, energy gains and the mark-to-armor link are estimates. Only the first mastery level has local behavior. |
 | [Osiris · h113](profiles/h113) | [Q/V branches and Super](profiles/h113/server/osiris.py), [effects and precision hits](profiles/h113/server/osiris_effects.py), [client feedback](profiles/h113/server/osiris_native.py) | Separate session. Some targeting, damage, healing, timing and effect choices are estimates. The optional relic panel is a Windows overlay. |
@@ -13,6 +14,18 @@ These are the **five separate experiments** behind my Sima Mir, Sjur Eido, Osiri
 | [TDB114 · h114](profiles/tdb114) | [Roster filter](profiles/tdb114/integration.patch) and [test entry point](profiles/tdb114/run.py) | The existing client entry can appear. Switching away can leave it unselectable. This profile adds no replacement ability logic. |
 
 Each profile has its own test session. Roster switching, progression and parts of the skill interactions are still incomplete. The server rules are local interpretations.
+
+## H110 on the practice range
+
+The CN client lists the character as `[110]TBD`. **Crystal** is the relic name. This test uses Estela's model. Try **Q → F → hold and release fire**, then test **V → repeated bow hits** separately. The English skill descriptions below are working translations.
+
+- **Q** places three decoys. Nearby enemies take damage and freeze for three seconds. Untriggered decoys disappear after ten seconds. In the CN tests the client reported three identical placeholder coordinates. In that case the profile spreads the decoys in front of the player.
+- **F** activates the Super. Hold fire for up to two seconds and release to shoot a beam. The beam deals more damage against marked or frozen targets. The two bonuses do not stack. Q and V still work during the Super.
+- **V** has three charges. A hit marks the target for ten seconds. Bow or sniper hits on a marked target restore 25 energy to V and build a stack. At four stacks, the next bow or sniper hit consumes them for bonus damage.
+
+In a CN field test, one Q froze four enemies and the next beam took down five minor enemies. The range test confirmed the four stacks and the extra damage on the fifth bow hit. The sniper path has only had synthetic tests. Damage, energy gains, freeze duration and bonus conditions are estimates. The native reticle can report errors during V and the Super, so the charge indicator can be inaccurate.
+
+The showcase uses a separate range with three lower-health targets and the quest tracker hidden. The public practice profile keeps two high-health targets for repeated tests.
 
 ## Sima Mir on the practice range
 
@@ -41,18 +54,19 @@ Use **T** to switch to third person on the PC layout. The showcase was recorded 
 
 ## Check the code
 
-You can run eight synthetic checks with Python alone. I used Python 3.14. No client or account is needed.
+You can run ten synthetic checks with Python alone. I used Python 3.14. No client or account is needed.
 
 ```sh
 python -I -B check.py
 ```
 
-For the patch and roster checks across all five profiles, use Git and a clean upstream checkout. Run these commands from this repository. The checkout and output in this example are separate sibling directories.
+For the patch and roster checks across all six profiles, use Git and a clean upstream checkout. Run these commands from this repository. The checkout and output in this example are separate sibling directories.
 
 ```sh
 git clone https://github.com/KIexster/Project-Lightkeeper.git ../lk-base
 git -C ../lk-base switch --detach 89713ed4c9ac79c00bde8b266a0b4f3935de156f
 python -I -B check.py --server ../lk-base/server
+python -I -B prepare.py h110 ../lk-base/server ../lk-tests/local/h110/skill_loop
 python -I -B prepare.py h209 ../lk-base/server ../lk-tests/local/h209/skill_loop
 python -I -B prepare.py h314 ../lk-base/server ../lk-tests/local/h314/skill_loop
 python -I -B prepare.py h113 ../lk-base/server ../lk-tests/local/h113/skill_loop
@@ -60,22 +74,22 @@ python -I -B prepare.py h111 ../lk-base/server ../lk-tests/local/h111/skill_loop
 python -I -B prepare.py tdb114 ../lk-base/server ../lk-tests/local/tdb114/native
 ```
 
-`prepare.py` checks the six affected upstream files, copies Python sources, applies **one** profile's patch, and refuses to overwrite an existing output. The h111 and h113 profiles each retain h114 in their test roster. The h209 and h314 profiles each add only their own character to the normal roster filter. All five profiles change that filter. Do not stack the patches or apply them to your normal save installation.
+`prepare.py` checks the six affected upstream files, copies Python sources, applies **one** profile's patch, and refuses to overwrite an existing output. The h111 and h113 profiles each retain h114 in their test roster. The h110, h209 and h314 profiles each add only their own character to the normal roster filter. All six profiles change that filter. Do not stack the patches or apply them to your normal save installation.
 
 ## What's needed for integration
 
 This repository ships source only. **No APK, client libraries, assets, game tables, saves, logs or compiled binaries are included.** The preparation step does not fetch them.
 
-- The four `test_skill_loop.py` suites use synthetic events and temporary databases. Supply your own matching server tables under the prepared profile's `runtime/tables/`. I tested with a local `runtime/rpc_names.json` as well. Run `python -I -B test_skill_loop.py` **from that prepared directory**. A private trace replay was excluded.
-- The CN experiments require corresponding records in `RoleData`, `ReliquaryData` and `SkillLite/SkillInfo`, with matching weapons and transformation data. For h111, h113, h209 and h314 the test client also needed matching versions of all three client tables. A stock installation may lack them. Server patches cannot supply missing client data.
+- The five `test_skill_loop.py` suites use synthetic events and temporary databases. Supply your own matching server tables under the prepared profile's `runtime/tables/`. I tested with a local `runtime/rpc_names.json` as well. Run `python -I -B test_skill_loop.py` **from that prepared directory**. A private trace replay was excluded.
+- The CN experiments require corresponding records in `RoleData`, `ReliquaryData` and `SkillLite/SkillInfo`, with matching weapons and transformation data. For h110, h111, h113, h209 and h314 the test client also needed matching versions of all three client tables. A stock installation may lack them. Server patches cannot supply missing client data.
 - The included Windows `run.py` files document the original test setup. They expect a separate working CN environment at the example `lk-tests/` root, with `build/loader/drloader.exe`, `toolchain/`, `dump/` and a disposable profile runtime. Use a test character past the tutorial. The original sessions used a private `runtime/probe.json` and a separate `restore/probe.json` for training or verification. Verification options can replace their own test files.
-- For Sima and Sjur, run `python -I -B run.py` from the prepared profile to enter the field. For two stationary targets, add `--range209` for Sima or `--range314` for Sjur. Each range has its own `runtime/training.json`. The launchers initialize missing test saves from the corresponding `restore/probe.json` and keep existing saves.
+- For H110, Sima and Sjur, run `python -I -B run.py` from the prepared profile to enter the field. For two stationary targets, add `--range110` for H110, `--range209` for Sima or `--range314` for Sjur. Each range has its own `runtime/training.json`. The launchers initialize missing test saves from the corresponding `restore/probe.json` and keep existing saves.
 - Osiris uses `--range113` for the range. Antonio needs `--active111` (add `--range111` for the range). Without the role flag its launcher defaults to Wolf. TDB114 selects 114 at startup.
 - The optional [WPF panel](profiles/h113/Relic113.cs) builds with [build-panel.ps1](profiles/h113/build-panel.ps1) on Windows with .NET Framework 4.x. The launcher skips it without a local `relic113.json`. For the input format see the `Entry` fields and `sections` in the C# source.
 
 ## Verification and credits
 
-Against the pinned base, all five prepared server trees matched the local test sources after normalizing line endings and trailing blank lines. The roster check passed for each. With local data, 34 Sima Mir, 24 Sjur Eido, 21 Antonio and 39 Osiris integration tests passed. These checks exercise the local implementation. The former live server behavior remains unverified. The Windows panel was compiled separately. No full game session is needed for the synthetic checks.
+Against the pinned base, all six prepared server trees matched the local test sources after normalizing line endings and trailing blank lines. The roster check passed for each. With local data, 39 H110, 34 Sima Mir, 24 Sjur Eido, 21 Antonio and 39 Osiris integration tests passed. These checks exercise the local implementation. The former live server behavior remains unverified. The Windows panel was compiled separately. No full game session is needed for the synthetic checks.
 
 Contributions that isolate a reproducible behavior are welcome. Please include the profile, revision, input sequence and expected vs observed behavior. Keep client data, personal saves and raw logs out of issues and pull requests.
 

@@ -10,6 +10,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 BASE = "89713ed4c9ac79c00bde8b266a0b4f3935de156f"
 PROFILES = {
+    "h110": ("server/crystal.py", "test_skill_loop.py"),
     "h111": ("server/antonio.py", "test_skill_loop.py"),
     "h113": ("server/osiris.py", "server/osiris_native.py", "server/osiris_effects.py",
              "test_skill_loop.py", "Relic113.cs", "build-panel.ps1"),

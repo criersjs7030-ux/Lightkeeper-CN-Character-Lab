@@ -12,6 +12,7 @@
 !/profiles/*/integration.patch
 !/profiles/*/run.py
 !/profiles/*/test_skill_loop.py
+!/profiles/h110/server/crystal.py
 !/profiles/h111/server/antonio.py
 !/profiles/h113/server/osiris.py
 !/profiles/h113/server/osiris_effects.py

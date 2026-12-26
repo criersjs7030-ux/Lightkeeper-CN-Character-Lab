@@ -1,18 +1,31 @@
-# 国服五角色测试代码
+# 国服六角色测试代码
 
 [English](README.md) · [上游项目](https://github.com/KIexster/Project-Lightkeeper) · [对应版本 89713ed](https://github.com/KIexster/Project-Lightkeeper/commit/89713ed4c9ac79c00bde8b266a0b4f3935de156f)
 
-这里分享我在《命运：群星》国服做的五份独立实验。感谢 Project Lightkeeper 开发者提供基础项目。
+这里分享我在《命运：群星》国服做的六份独立实验。感谢 Project Lightkeeper 开发者提供基础项目。
 
 | 角色 | 主要代码 | 已知限制 |
 | --- | --- | --- |
+| [H110 · 水晶](profiles/h110) | [诱饵、标记和蓄力光束](profiles/h110/server/crystal.py)、[战斗测试](profiles/h110/test_skill_loop.py) | 角色名仍为占位符，模型沿用埃斯黛拉。仇恨、队友增益和天赋未完整还原。 |
 | 西玛·米尔 h209 | [寄居、伏击区、光片与超能](profiles/h209/server/sima.py)、[回归测试](profiles/h209/test_skill_loop.py) | 仅验证单人玩法。光片由服务端模拟拾取，伤害、时长及部分触发条件为推测。精通升级和部分特性尚未核实。 |
 | 苏尔·艾朵 h314 | [弓箭标记、装甲、精通和超能](profiles/h314/server/sjur.py)、[命中与冷却测试](profiles/h314/test_skill_loop.py) | 单独启动。伤害、回能和标记触发装甲充能的条件为本地推测。武器精通只实现了一级。 |
 | 奥西里斯 h113 | [Q/V 组合与超能](profiles/h113/server/osiris.py)、[精准命中与结算](profiles/h113/server/osiris_effects.py)、[客户端反馈](profiles/h113/server/osiris_native.py) | 单独启动。索敌、伤害、治疗、时长和部分表现按本地规则补齐，遗物页是可选的 Windows 浮层。 |
 | 安东尼奥 h111 | [滋养、造物、召回、侵入与引爆](profiles/h111/server/antonio.py) | 单独启动。能量变化、层数消耗和伤害有推测成分，造物使用替代物显示。 |
 | TDB114 h114 | [角色筛选改动](profiles/tdb114/integration.patch)、[启动入口](profiles/tdb114/run.py) | 使用国服现有条目。切换到其他角色后可能切不回来，没有另写一套技能。 |
 
-目前五者都无法保证在原生角色栏里自由切换。技能联动、数值和养成仍有缺口。仓库只提供源码，不包含 APK、资源、游戏表格、游戏程序、日志或存档。
+目前六者都无法保证在原生角色栏里自由切换。技能联动、数值和养成仍有缺口。仓库只提供源码，不包含 APK、资源、游戏表格、游戏程序、日志或存档。
+
+## H110「水晶」的靶场操作
+
+国服把角色名写作 `[110]TBD`。「水晶」是遗物名。测试沿用埃斯黛拉的模型。先试 **Q → F → 按住左键蓄力，松开发射**，再单独测试 **V → 连续用弓命中同一个目标**。
+
+- **Q 迷幻诱饵** 放下三个诱饵。靠近的敌人受到伤害并冻结 3 秒。未触发的诱饵 10 秒后消失。国服实测收到的三个落点都是占位坐标，这种情况下测试版在角色前方展开三个落点。
+- **F 水晶光束** 进入超能，按住左键最多蓄力 2 秒。标记或冻结会提高光束伤害，两种状态不重复加成。超能期间仍能使用 Q 和 V。
+- **V 灵感之球** 可连放三次，命中后施加 10 秒「灵魂暗示」。用弓或狙击枪命中标记目标，每次回复 25 点 V 能量并积累一层「灵能投射」。叠满四层后，下一次弓或狙击枪命中消耗层数，追加伤害。
+
+国服野外一次 Q 冻住了四个敌人，随后一发光束击倒了五个小怪。靶场用弓验证了叠层和第五次命中的额外伤害。狙击枪只做了模拟测试。伤害、回能、冻结时间和增伤条件为本地推测。V 和超能的原生准星偶尔会报错，蓄力指示可能不准。
+
+演示单独设置了三个低血量靶子，并隐藏任务追踪。公开测试版保留两个高血量靶子，方便反复测试。
 
 ## 西玛·米尔的靶场操作
 
@@ -41,14 +54,15 @@ PC 布局按 **T** 切换第三人称。演示视频单独用了三个靶子，�
 
 ## 验证方法
 
-用 Python 运行 `python -I -B check.py`，可在没有游戏的情况下运行八项检查，覆盖西玛的伏击引爆、超能和分裂弹，苏尔的标记、装甲优先顺序和重复命中，以及安东尼奥和奥西里斯的技能切换。我使用 Python 3.14 测试。
+用 Python 运行 `python -I -B check.py`，可在没有游戏的情况下运行十项检查，覆盖 H110 的技能联动、西玛的伏击引爆、超能和分裂弹，苏尔的标记、装甲优先顺序和重复命中，以及安东尼奥和奥西里斯的技能切换。我使用 Python 3.14 测试。
 
-要检验五份补丁和角色白名单，在本仓库根目录执行以下命令。需要 Git 和一个单独的上游副本。
+要检验六份补丁和角色白名单，在本仓库根目录执行以下命令。需要 Git 和一个单独的上游副本。
 
 ```sh
 git clone https://github.com/KIexster/Project-Lightkeeper.git ../lk-base
 git -C ../lk-base switch --detach 89713ed4c9ac79c00bde8b266a0b4f3935de156f
 python -I -B check.py --server ../lk-base/server
+python -I -B prepare.py h110 ../lk-base/server ../lk-tests/local/h110/skill_loop
 python -I -B prepare.py h209 ../lk-base/server ../lk-tests/local/h209/skill_loop
 python -I -B prepare.py h314 ../lk-base/server ../lk-tests/local/h314/skill_loop
 python -I -B prepare.py h113 ../lk-base/server ../lk-tests/local/h113/skill_loop
@@ -56,18 +70,18 @@ python -I -B prepare.py h111 ../lk-base/server ../lk-tests/local/h111/skill_loop
 python -I -B prepare.py tdb114 ../lk-base/server ../lk-tests/local/tdb114/native
 ```
 
-`prepare.py` 核对涉及的六个上游文件，复制 Python 源码，应用单个角色补丁。已有的输出目录不会被覆盖。五份补丁都修改角色筛选。安东尼奥和奥西里斯的版本还保留了 h114，西玛和苏尔的版本各自只额外放行对应角色。请分目录使用，不要叠加，也不要覆盖日常存档所在的安装目录。
+`prepare.py` 核对涉及的六个上游文件，复制 Python 源码，应用单个角色补丁。已有的输出目录不会被覆盖。六份补丁都修改角色筛选。安东尼奥和奥西里斯的版本还保留了 h114，H110、西玛和苏尔的版本各自只额外放行对应角色。请分目录使用，不要叠加，也不要覆盖日常存档所在的安装目录。
 
 ## 数据依赖和实测范围
 
-- 四份 `test_skill_loop.py` 使用模拟输入与临时数据库。需要自备对应的 `runtime/tables/`，测试时还有本地 `runtime/rpc_names.json`。在生成的角色目录中运行 `python -I -B test_skill_loop.py`。公开版移除了一项依赖私人战斗日志的回放。
-- 实机还需要国服的角色表、遗物表、技能表及匹配的武器和变身记录。h111、h113、h209 和 h314 的测试客户端也必须具备相应的 `RoleData`、`ReliquaryData` 和 `SkillLite/SkillInfo`。普通客户端可能缺少这些数据，仅改服务端无法补足。
+- 五份 `test_skill_loop.py` 使用模拟输入与临时数据库。需要自备对应的 `runtime/tables/`，测试时还有本地 `runtime/rpc_names.json`。在生成的角色目录中运行 `python -I -B test_skill_loop.py`。公开版移除了一项依赖私人战斗日志的回放。
+- 实机还需要国服的角色表、遗物表、技能表及匹配的武器和变身记录。h110、h111、h113、h209 和 h314 的测试客户端也必须具备相应的 `RoleData`、`ReliquaryData` 和 `SkillLite/SkillInfo`。普通客户端可能缺少这些数据，仅改服务端无法补足。
 - 原有 `run.py` 保留作 Windows 启动参考。示例中的 `lk-tests/` 需另有可用的国服环境，包括 `build/loader/drloader.exe`、`toolchain/`、`dump/`。各角色另需自己的运行目录、已过教学的独立测试档 `runtime/probe.json` 和靶场或验证用的 `restore/probe.json`。验证参数会重置对应测试文件。
-- 西玛和苏尔都可在各自的生成目录中运行 `python -I -B run.py` 进入野外。进入双靶靶场时，西玛加 `--range209`，苏尔加 `--range314`。各自的靶场单独使用 `runtime/training.json`。如果对应的测试档不存在，启动器会从本机的 `restore/probe.json` 初始化。已有存档会保留。
+- H110、西玛和苏尔都可在各自的生成目录中运行 `python -I -B run.py` 进入野外。进入双靶靶场时，H110 加 `--range110`，西玛加 `--range209`，苏尔加 `--range314`。各自的靶场单独使用 `runtime/training.json`。如果对应的测试档不存在，启动器会从本机的 `restore/probe.json` 初始化。已有存档会保留。
 - 安东尼奥使用 `--active111`，靶场另加 `--range111`。不指定角色会用狼。奥西里斯靶场用 `--range113`。TDB114 启动时默认选择 114。
 - 奥西里斯的[浮层源码](profiles/h113/Relic113.cs)可在装有 .NET Framework 4.x 的 Windows 上用同目录的 `build-panel.ps1` 编译。没有自己准备的 `relic113.json` 时启动器会跳过浮层，字段和条目编号见 C# 源码的 `Entry` 和 `sections`。
 
-五套补丁还原出的服务端 Python 源码与本地测试版逐文件一致，比较时统一了换行和文件末尾的空行。五套白名单检查通过。使用本地数据时，西玛·米尔通过 34 项集成测试，苏尔·艾朵通过 24 项，安东尼奥通过 21 项，奥西里斯通过 39 项。浮层源码已单独验证编译。这些结果只能验证当前实现，无法证明与原服完全一致。
+六套补丁还原出的服务端 Python 源码与本地测试版逐文件一致，比较时统一了换行和文件末尾的空行。六套白名单检查通过。使用本地数据时，H110 通过 39 项集成测试，西玛·米尔通过 34 项集成测试，苏尔·艾朵通过 24 项，安东尼奥通过 21 项，奥西里斯通过 39 项。浮层源码已单独验证编译。这些结果只能验证当前实现，无法证明与原服完全一致。
 
 欢迎提供角色、版本、按键顺序、预期和实际结果。请勿上传客户端文件、个人存档或原始日志。
 
