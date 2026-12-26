@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-for profile in ("h110", "h111", "h113", "h209", "h314"):
+for profile in ("h110", "h111", "h113", "h209", "h314", "h315"):
     sys.path.insert(0, str(ROOT / "profiles" / profile / "server"))
 
 import antonio
@@ -20,6 +20,7 @@ import osiris
 import prepare
 import sima
 import sjur
+import wolf315
 
 
 def session(role):
@@ -232,10 +233,59 @@ class ModuleTests(unittest.TestCase):
             a.contact(12, b"n", {})
             self.assertEqual(s.monsters[b"n"], 5000.)
 
+    def test_wolf315_enhanced_rush_guard_and_late_contact(self):
+        s = combat_session("h315")
+        s.abilities.own = {wolf315.Q, wolf315.Z, wolf315.EZ}
+        s.abilities.cast = lambda skill, root: None
+        a = wolf315.Wolf315(s)
+        combat = NS(table=lambda name: {"sidearm": {"gunType": 7}}, SHIELD_RATE=1.)
+        with patch.object(wolf315.time, "monotonic", return_value=10.) as clock, patch.dict(sys.modules, combat=combat):
+            self.assertFalse(a.allowed(wolf315.EZ, 10.))
+            for _ in range(3):
+                a.weapon(b"m", {}, 1., False, "sidearm")
+            self.assertTrue(a.allowed(wolf315.EZ, 10.))
+            a.event(1, {1: 1, 10: wolf315.EZ})
+            a.event(23, {203: [[1, 3811]], 205: {17: "centerPosClient_1351_1397", 18: s.places[b"m"]}})
+            a.event(5, {1: 1, 57: 3})
+            a.event(2, {1: 2, 3: 1, 11: 777})
+            self.assertEqual((a.stacks, a.shield), (0, wolf315.SHIELD))
+            self.assertEqual(a.absorb(40.), 0.)
+            self.assertTrue(a.allowed(wolf315.Q, 10.))
+            self.assertFalse(a.allowed(wolf315.Z, 10.))
+            clock.return_value = 11.2
+            a.tick(11.2)
+            self.assertEqual(a.casts[1].count, 6)
+            a.contact(2, b"m", {})
+            self.assertEqual(s.monsters[b"m"], 5000. - 3. - 6. * wolf315.Z_DMG)
+            clock.return_value = 14.
+            self.assertEqual(a.absorb(40.), 40.)
+            self.assertEqual(a.shield, 0.)
+
+    def test_wolf315_super_chain_counts_each_hit_once(self):
+        s = combat_session("h315")
+        s.abilities.leaving, s.abilities.until = False, 25.
+        s.abilities.cast = lambda skill, root: None
+        a = wolf315.Wolf315(s)
+        with patch.object(wolf315.time, "monotonic", return_value=10.):
+            a.enter()
+            a.event(1, {1: 1, 10: wolf315.ATTACK})
+            a.event(5, {1: 1, 57: 3})
+            for effect, spell in ((2, 795), (3, 796)):
+                a.event(2, {1: effect, 3: 1, 11: spell})
+                a.contact(effect, b"m", {})
+                a.contact(effect, b"m", {})
+            self.assertEqual(a.chain, 2)
+            a.exit()
+            a.event(2, {1: 4, 3: 1, 11: 796})
+            a.contact(4, b"m", {})
+            self.assertEqual(a.chain, 0)
+            self.assertAlmostEqual(s.monsters[b"m"], 5000. - wolf315.CUT - wolf315.SPLIT * 1.1)
+
 
 class ProfileTests(unittest.TestCase):
     def test_patch_and_roster(self):
-        rows = {k: {"isFormal": k == "h308"} for k in ("h110", "h111", "h113", "h114", "h209", "h308", "h314", "h999")}
+        roles = ("h110", "h111", "h113", "h114", "h209", "h308", "h314", "h315", "h999")
+        rows = {k: {"isFormal": k == "h308"} for k in roles}
         deps = dict(abilities=NS(), combat=NS(table=lambda name: rows), gate=NS(), rewards=NS())
         with tempfile.TemporaryDirectory() as scratch, patch.dict(sys.modules, deps):
             for role in prepare.PROFILES:

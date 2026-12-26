@@ -16,6 +16,7 @@ PROFILES = {
              "test_skill_loop.py", "Relic113.cs", "build-panel.ps1"),
     "h209": ("server/sima.py", "test_skill_loop.py"),
     "h314": ("server/sjur.py", "test_skill_loop.py"),
+    "h315": ("server/wolf315.py", "test_skill_loop.py"),
     "tdb114": (),
 }
 # Git blob IDs from the six affected upstream files. Normalize checkout newlines.

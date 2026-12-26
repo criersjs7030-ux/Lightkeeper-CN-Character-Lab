@@ -21,6 +21,7 @@
 !/profiles/h113/build-panel.ps1
 !/profiles/h209/server/sima.py
 !/profiles/h314/server/sjur.py
+!/profiles/h315/server/wolf315.py
 **/runtime/
 **/restore/
 **/dump/
