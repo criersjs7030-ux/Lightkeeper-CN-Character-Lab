@@ -13,6 +13,7 @@ PROFILES = {
     "h110": ("server/crystal.py", "test_skill_loop.py"),
     "h111": ("server/antonio.py", "test_skill_loop.py"),
     "h113": ("server/osiris.py", "server/osiris_native.py", "server/osiris_effects.py",
+             "server/phoenix_radius.py", "server/osiris_tips.py",
              "test_skill_loop.py", "Relic113.cs", "build-panel.ps1"),
     "h209": ("server/sima.py", "test_skill_loop.py"),
     "h314": ("server/sjur.py", "test_skill_loop.py"),

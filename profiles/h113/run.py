@@ -32,7 +32,27 @@ def check_port(port, kind):
     return True
 
 
+def parse(argv=None):
+    parser = argparse.ArgumentParser(description="Isolated CN Osiris practice profile")
+    parser.add_argument("--range113", action="store_true", help="Use the practice range")
+    tips = parser.add_mutually_exclusive_group()
+    tips.add_argument("--tips", choices=("en", "zh", "off"), default="en",
+                      help="Osiris combat prompts (default: en)")
+    tips.add_argument("--quiet-tips", dest="tips", action="store_const", const="off",
+                      help="Hide Osiris combat prompts and keep damage numbers")
+    parser.add_argument("--verify113", action="store_true", help="Reset and use the isolated verification save")
+    parser.add_argument("--active113", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--seconds", type=int, help="Session length in seconds, 0 for unlimited")
+    parser.add_argument("--levels", action="store_true")
+    parser.add_argument("--check-skill", action="store_true")
+    options, args = parser.parse_known_args(argv)
+    if options.seconds is not None and options.seconds < 0:
+        parser.error("--seconds must be nonnegative")
+    return options, args
+
+
 def main():
+    options, args = parse()
     os.chdir(TEST)
     OUTPUT.mkdir(exist_ok=True)
     lock = (OUTPUT / "launcher.lock").open("a+b")
@@ -40,35 +60,26 @@ def main():
     try:
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
     except OSError:
-        raise RuntimeError("奥西里斯测试版已在运行，请先关闭该窗口。") from None
+        raise RuntimeError("Close the existing Osiris session before starting another one.") from None
     required = (LOADER, PY, SSL, ROOT/"toolchain/openssl.cnf", TEST/"server/drserver.py",
                 ROOT/"dump/apk/base.apk", ROOT/"dump/apk/lib/x86_64/libGame.so",
                 ROOT/"dump/apk/lib/x86_64/libNgSocialNet.so",
                 ROOT/"dump/data/com.netease.g108na/files/LocalData/Patch/Patch.mpk")
     for f in required:
         if not f.is_file():
-            raise FileNotFoundError("找不到 " + str(f))
+            raise FileNotFoundError("Missing file " + str(f))
     port = next((p for p in range(47000, 47050) if check_port(p, socket.SOCK_STREAM)
                  and check_port(p, socket.SOCK_DGRAM)), None)
     if port is None:
-        raise RuntimeError("没有可用的本地端口。")
+        raise RuntimeError("No local port is available.")
     env = {k:v for k,v in os.environ.items() if not k.startswith("DRGATE_")}
     env["PATH"] = str(SSL.parent) + os.pathsep + env.get("PATH", "")
     env["OPENSSL_CONF"] = r"..\..\..\toolchain\openssl.cnf"
-    parser = argparse.ArgumentParser(description="国服奥西里斯独立测试版")
-    parser.add_argument("--range113", action="store_true", help="使用靶场")
-    parser.add_argument("--verify113", action="store_true", help="重置并使用隔离的验证存档")
-    parser.add_argument("--active113", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--seconds", type=int, help="测试时长（秒），0 表示不计时")
-    parser.add_argument("--levels", action="store_true")
-    parser.add_argument("--check-skill", action="store_true")
-    options, args = parser.parse_known_args()
-    if options.seconds is not None and options.seconds < 0:
-        parser.error("--seconds must be nonnegative")
     seconds = options.seconds if options.seconds is not None else (180 if options.verify113 else 0)
     if options.levels:
         env["DRGATE_LEVELS"] = "1"
     env["DRGATE_RELIQUARY"] = "113"
+    env["DRGATE_OSIRIS_TIPS"] = options.tips
     panel = TEST / "Relic113.exe"
     menu = OUTPUT / "relic113.menu"
     menu.write_text("closed", encoding="utf-8")
@@ -94,11 +105,11 @@ def main():
             deadline = time.monotonic() + 30
             while True:
                 if server.poll() is not None:
-                    raise RuntimeError(r"服务端启动失败，请查看 runtime\server.out.txt。")
+                    raise RuntimeError(r"Server startup failed. Check runtime\server.out.txt.")
                 if not check_port(port, socket.SOCK_DGRAM) and not check_port(port, socket.SOCK_STREAM):
                     break
                 if time.monotonic() > deadline:
-                    raise RuntimeError("本地服务启动超时。")
+                    raise RuntimeError("The local server timed out during startup.")
                 time.sleep(0.2)
             cmd = [str(LOADER), "--lib-dir", r"..\..\..\dump\apk\lib\x86_64", "--data-root", "runtime",
                    "--dump-root", r"..\..\..\dump", "--apk", r"..\..\..\dump\apk\base.apk", "--server", str(port),
@@ -113,7 +124,7 @@ def main():
                         view = subprocess.Popen([str(panel), str(client.pid)], stdin=subprocess.DEVNULL,
                                                 stdout=co, stderr=subprocess.STDOUT, creationflags=FLAG)
                     except OSError as exc:
-                        print(f'遗物说明未启动 {exc}', file=__import__('sys').stderr)
+                        print(f'Could not start the relic panel. {exc}', file=sys.stderr)
                 code = client.wait()
                 if view:
                     try:
@@ -122,7 +133,7 @@ def main():
                         view.terminate()
                         view.wait(timeout=3)
             if code != 0:
-                raise RuntimeError(f"游戏已关闭，退出码 {code}。请查看 runtime\\drloader.log。")
+                raise RuntimeError(f"Game exited with code {code}. Check runtime\\drloader.log.")
         finally:
             if server.poll() is None:
                 server.terminate()

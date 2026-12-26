@@ -4,10 +4,13 @@ The 10 s input window, 40 point cost, regeneration schedule and effect amounts
 are local PvE estimates. The client's skill and projectile reports own timing.
 """
 import math
+import os
 import time
 
 from osiris_effects import OsirisEffects
 from osiris_native import OsirisNative
+from osiris_tips import catalogue
+from phoenix_radius import FIRE, PROJECTILE
 
 PASSIVE, MASTERY, SUPER = 813, 824, 171
 INITIAL, COST, REGEN, CHOICE_TIME = 200., 40., 5., 10.
@@ -17,13 +20,14 @@ BUTTONS = COLUMNS[0] + BRANCHES
 TRAITS = (912, 902, 904)
 SOLAR = BUTTONS + (PASSIVE, MASTERY) + TRAITS
 ATTACKS = (2203, 2204, 2207, 2208)
-NAMES = {1841: '焚', 1848: '禁', 1842: '焚 · 凤 追踪', 1845: '焚 · 影 弱点',
-         1849: '禁 · 凤 环绕回复', 1851: '禁 · 影 5米索敌'}
 
 
 class Osiris(OsirisEffects, OsirisNative):
     def __init__(self, session):
         self.s = session
+        language = os.environ.get("DRGATE_OSIRIS_TIPS", "en")
+        self.prompts = catalogue(language)
+        self.quiet_tips = language == "off"
         self.mode = self.passive_cid = 0
         self.reset()
 
@@ -82,8 +86,11 @@ class Osiris(OsirisEffects, OsirisNative):
         for skill in BUTTONS:
             skills[skill]['button'] = bindings.get(skill, 0)
 
+    def text(self, key, **fields):
+        return self.prompts[key].format(**fields)
+
     def tip(self, text):
-        if self.ready():
+        if not self.quiet_tips and self.ready():
             self.s.entity_call('ShowTips', text, eid=self.s.avatar_id)
 
     def switch(self, mode):
@@ -142,7 +149,7 @@ class Osiris(OsirisEffects, OsirisNative):
         if skill not in COLUMNS[self.mode]:
             return None
         if self.energy < COST:
-            self.tip('烈日投影不足 · 射击命中可回复')
+            self.tip(self.text("empty"))
             return None
         return skill
 
@@ -151,7 +158,7 @@ class Osiris(OsirisEffects, OsirisNative):
             self.switch(0)
         self.buff(self.s.avatar_id, 3125, -1.)
         self.super_enter(time.monotonic())
-        self.tip('黎明神剑   左键 剑光    Q 突进    V 俯冲')
+        self.tip(self.text("super"))
         self.s.log('h113 transform=100 enter')
 
     def leave(self):
@@ -171,7 +178,7 @@ class Osiris(OsirisEffects, OsirisNative):
             if skill in COLUMNS[0]:
                 self.switch(skill)
                 self.prime_traits(now)
-                self.tip(f'{NAMES[skill]}   ·   Q 凤    V 影    宗师之威 {self.wisdom}层')
+                self.tip(self.text(skill, wisdom=self.wisdom))
             else:
                 self.switch(0)
                 if self.energy < COST:
@@ -179,9 +186,9 @@ class Osiris(OsirisEffects, OsirisNative):
                 self.change(-COST, 'branch', now)
                 self.cast_effect(skill, root, now)
                 if skill == 1849:
-                    self.tip(f'禁·凤  {self._support_note}    持续治疗 7秒    精准可续时')
+                    self.tip(self.text(skill, health=self._support_note))
                 else:
-                    self.tip(f'{NAMES[skill]}    投影 {self.energy:g}/200    清算 {self.stacks}')
+                    self.tip(self.text(skill, energy=self.energy, stacks=self.stacks))
         elif skill in ATTACKS and self.super_on():
             if skill == 2203:
                 self.pending_swords[root] = now + .35
@@ -192,12 +199,20 @@ class Osiris(OsirisEffects, OsirisNative):
         self.s.log(f'h113 release skill={skill} cid={root}')
 
     def event(self, command, d):
-        if command not in (1, 2, 5) or not isinstance(d, dict) or not self.active():
+        if command not in (1, 2, 3, 5, 11) or not isinstance(d, dict) or not self.active():
             return
         cid, now = d.get(1), time.monotonic()
         if cid is None:
             return
-        if command == 1 and d.get(10) in BUTTONS + ATTACKS + (SUPER,):
+        if command in (3, 11):
+            spell, root = self.effects.get(cid, (None, None))
+            bird = self._phoenix.get(root)
+            if spell == PROJECTILE and bird and bird.matches(cid):
+                if command == 11:
+                    del self._phoenix[root]
+                else:
+                    bird.observe(d.get(4))
+        elif command == 1 and d.get(10) in BUTTONS + ATTACKS + (SUPER,):
             self.started.setdefault(cid, (d[10], now))
         elif command == 5 and d.get(57) == 3:
             if cid in self.started:
@@ -220,6 +235,8 @@ class Osiris(OsirisEffects, OsirisNative):
                 return
             if skill in BRANCHES + ATTACKS and spell is not None:
                 self.release(root, now)
+            if skill == FIRE and spell == PROJECTILE and root in self._phoenix:
+                self._phoenix[root].bind(self.s.avatar_id, cid)
             if skill == 1845 and spell == 1018:
                 self.flare_path(root, d, now)
             if parent in self.sword_sources:
@@ -247,7 +264,12 @@ class Osiris(OsirisEffects, OsirisNative):
         if not self.active() or (skill in ATTACKS and not self.super_on()):
             return True
         # FindTarget and preview reports must never damage an enemy.
-        valid = {1842: (982,), 1845: (1018,), 1849: (1041,511), 1851: (512,),
+        if skill == FIRE:
+            bird = self._phoenix.get(root)
+            if spell == PROJECTILE and bird and bird.matches(cid):
+                bird.contact(self, target, hit, time.monotonic())
+            return True
+        valid = {1845: (1018,), 1849: (1041,511), 1851: (512,),
                  2203: (1177,1178,1180,1181)}
         if skill in valid and spell in valid[skill] and root in self.released:
             self.effect_hit(skill, self.sword_sources.get(cid, root), target, hit, time.monotonic())
@@ -272,14 +294,14 @@ class Osiris(OsirisEffects, OsirisNative):
         if not self.passive_cid and self.ready() and now >= self.arm_at:
             self.context(11300000 + 2 * next(self.s.combat.numbers))
             self.sync_slot(90, self.energy)
-            self.tip('奥西里斯    Q 焚    V 禁    F 黎明神剑')
+            self.tip(self.text("welcome"))
             self.arm_at = now + 4.
         if now >= self.regen_at:
             self.regen_at = now + 1.
             self.change(REGEN, 'regen', now)
         if self.mode and now >= self.deadline:
             self.switch(0)
-            self.tip('起手已结束    Q 焚    V 禁')
+            self.tip(self.text("expired"))
         for root, deadline in list(self.pending_swords.items()):
             if now >= deadline:
                 del self.pending_swords[root]

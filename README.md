@@ -16,6 +16,26 @@ This repository contains **seven separate test profiles** for the Chinese client
 
 Each profile has its own test session. Roster switching, progression and parts of the skill interactions are still incomplete. The server rules are local interpretations.
 
+## Osiris on the practice range
+
+The h113 profile now shows **English combat prompts by default**. In a prepared h113 directory run `python -I -B run.py --range113`. Add `--tips zh` for Chinese or `--tips off` to hide skill prompts while keeping damage numbers. `--quiet-tips` also turns them off. The setting covers this profile's messages. The CN client's menus, quest tracker, voice subtitles and optional relic panel keep their own language.
+
+Press the second key within ten seconds. Each completed branch costs 40 Solar energy. These are descriptive English labels for the local implementation.
+
+| Input | What to look for |
+| --- | --- |
+| Q → Q | A homing phoenix that can hit multiple targets on a pass. |
+| Q → V | A weak point that moves after a hit. |
+| V → Q | Seven seconds of healing. Precision hits extend the effect. |
+| V → V | A field that locks onto nearby targets within five metres. |
+| F | Daybreak. Hold the left mouse button for sword attacks, press Q to dash or V to dive. |
+
+[Phoenix damage](profiles/h113/server/phoenix_radius.py) now follows projectile contacts. Each target has a separate 0.2 s hit interval. The first damaging hit starts a five-second window. Kills extend it by one second each, up to ten seconds. Base damage per hit ranges from 65 at Q rank 1 to 260 at rank 18. Profiles without rank data use rank 1. A confirmed inward pass can add one projected hit between two and three metres on stationary practice captains. Moving enemies use reported contacts only.
+
+The phoenix carries a summon source. Hosts can implement `session.osiris_summon_bonus(source, target)` to return a fractional bonus such as `0.25` for 25%. The default bonus is zero. The private build's artifact system is separate.
+
+The [idle and shader source](profiles/h113/presentation) covers the palm crystal, its 144 fragments, the collar correction and the feather motion. It requires a compatible renderer, rig and idle clip. Running the server profile alone will not change the model or add the local V12 roster interface.
+
 ## H315 on the practice range
 
 The CN client labels this Wolf variant `[315]TBD315`. It has its own relic (315) and Super transformation (21). On the PC layout, try **three sidearm hits → Q → three more hits → aim and release V → F → hold fire**.
@@ -67,7 +87,7 @@ Use **T** to switch to third person on the PC layout. The showcase was recorded 
 
 ## Check the code
 
-You can run twelve synthetic checks with Python alone. I used Python 3.14. No client or account is needed.
+You can run fifteen synthetic checks with Python alone. I used Python 3.14. No client or account is needed.
 
 ```sh
 python -I -B check.py
@@ -103,7 +123,7 @@ This repository ships source only. **No APK, client libraries, assets, game tabl
 
 ## Verification and credits
 
-Against the pinned base, all seven prepared server trees matched the local test sources after normalizing line endings and trailing blank lines. The roster check passed for each. With local data, 70 H315, 39 H110, 34 Sima Mir, 24 Sjur Eido, 21 Antonio and 39 Osiris integration tests passed. These checks exercise the local implementation. The former live server behavior remains unverified. The Windows panel was compiled separately. No full game session is needed for the synthetic checks.
+All seven patch and roster checks passed against the pinned base. The revised h113 profile passed 50 integration tests with local data, including English, Chinese and hidden prompts. Previous runs passed 70 H315, 39 H110, 34 Sima Mir, 24 Sjur Eido and 21 Antonio integration tests. These checks exercise the local implementation. The former live server behavior remains unverified. The Windows panel was compiled separately.
 
 Contributions that isolate a reproducible behavior are welcome. Please include the profile, revision, input sequence and expected vs observed behavior. Keep client data, personal saves and raw logs out of issues and pull requests.
 

@@ -28,6 +28,7 @@ sys.path.insert(0, str(PROFILE / 'server'))
 import gate  # Initialize the local server modules in their regular order.
 import abilities
 import combat
+import phoenix_radius
 import prologue
 
 GUN = 'aw03c01'
@@ -321,6 +322,24 @@ class TestOsiris(unittest.TestCase):
         self.assertEqual(self.a.stacks, 10)
         self.assertEqual(self.s.updates('Slot_slotData', 95, 'curEnergy')[-1], 100)
 
+    def test_localized_phoenix_prompts_leave_damage_numbers_intact(self):
+        for language, expected in (("en", "Homing phoenix"), ("zh", "追踪"), ("off", None)):
+            with self.subTest(language=language), patch.dict(os.environ, DRGATE_OSIRIS_TIPS=language):
+                arena = Arena()
+                arena.abilities.tick(self.now)
+                arena.activate(1841)
+                root = arena.activate(1842)
+                arena.hit(arena.spell(arena.spell(root, 984), 982))
+                lines = [args[1] for args, _ in arena.calls if args and args[0] == "ShowTips"]
+                if expected:
+                    self.assertTrue(any(expected in line for line in lines), lines)
+                    if language == "en":
+                        self.assertTrue(all(line.isascii() for line in lines))
+                else:
+                    self.assertEqual(lines, [])
+                self.assertEqual(arena.hints(), [(65, False)])
+                self.assertEqual(arena.monsters[b'm'], HP - 65)
+
     def test_branch_firebird_prefers_a_reported_target_and_ignores_replay(self):
         root = self.combo(1841, 1842)
         seek = self.s.spell(root, 984)
@@ -328,12 +347,155 @@ class TestOsiris(unittest.TestCase):
         self.assertEqual(self.s.monsters[b'n'], HP)
         bullet = self.s.spell(seek, 982)
         self.s.hit(bullet, b'n')
-        self.assertEqual(self.s.monsters[b'n'], HP - 52)
+        self.assertEqual(self.s.monsters[b'n'], HP - 65)
         self.s.hit(bullet, b'n')
-        self.advance(.7)
-        self.assertEqual(self.s.monsters, {b'm': HP, b'n': HP - 52})
-        self.advance(.5)
-        self.assertEqual(self.s.monsters[b'n'], HP - 104)
+        self.advance(1.2)
+        self.assertEqual(self.s.monsters, {b'm': HP, b'n': HP - 65})
+        self.s.hit(bullet, b'n')
+        self.assertEqual(self.s.monsters[b'n'], HP - 130)
+
+    def firebird(self):
+        root = self.combo(1841, 1842)
+        return root, self.s.spell(self.s.spell(root, 984), 982)
+
+    def test_firebird_gates_each_victim_and_cast_independently(self):
+        _, first = self.firebird()
+        self.s.hit(first, b'm')
+        self.s.hit(first, b'n')
+        self.advance(.19)
+        self.s.hit(first, b'n')
+        self.assertEqual(self.s.monsters, {b'm': HP-65, b'n': HP-65})
+        self.advance(.01)
+        self.s.hit(first, b'n')
+        self.assertEqual(self.s.monsters[b'n'], HP-130)
+        _, second = self.firebird()
+        self.s.hit(first)
+        self.s.hit(second)
+        self.assertEqual(self.s.monsters[b'm'], HP-195)
+
+    def test_firebird_flight_and_immune_hits_do_not_start_damage(self):
+        root, cid = self.firebird()
+        self.advance(3.)
+        self.s.npcs[b'm'].immune = True
+        self.s.hit(cid)
+        self.s.npcs[b'm'].immune = False
+        self.s.hit(cid, owner='z')
+        self.assertEqual(self.s.monsters[b'm'], HP)
+        self.assertIsNone(self.a._phoenix[root].limit)
+        self.s.hit(cid)
+        self.advance(4.)
+        self.s.hit(cid)
+        self.assertEqual(self.s.monsters[b'm'], HP-130)
+
+    def test_firebird_rejects_second_projectile_and_end_replay(self):
+        root, cid = self.firebird()
+        duplicate = self.s.spell(cid, 982)
+        self.s.hit(duplicate)
+        self.s.send((11, {1: duplicate}))
+        self.s.hit(cid)
+        self.s.send((11, {1: cid}))
+        self.assertNotIn(root, self.a._phoenix)
+        self.advance(.3)
+        self.s.hit(cid)
+        self.assertEqual(self.s.monsters[b'm'], HP-65)
+
+    def test_firebird_miss_never_falls_back_to_nearby_enemy(self):
+        root, cid = self.firebird()
+        self.advance(5.1)
+        self.s.hit(cid)
+        self.assertNotIn(root, self.a._phoenix)
+        self.assertEqual(self.s.monsters, {b'm': HP, b'n': HP})
+
+    def test_full_overlapping_contacts_at_max_rank(self):
+        self.s.relics = NS(levels={'h113': {'21': 18}})
+        _, cid = self.firebird()
+        start = self.now
+        for i in range(121):
+            self.now = start + i / 20
+            self.s.hit(cid)
+        self.assertEqual(self.s.hints(), [(260, False)] * 25)
+        self.assertEqual(self.s.monsters[b'm'], HP-25*260)
+
+    def test_firebird_kill_extends_by_one_second_up_to_ten(self):
+        root, cid = self.firebird()
+        start = self.now
+        def kill(target, *args):
+            self.s.monsters[target] = 0.
+            return True
+        with patch.object(self.a, 'damage', side_effect=kill):
+            for i in range(7):
+                self.s.monsters[b'm'] = 1.
+                self.s.hit(cid)
+                self.assertAlmostEqual(self.a._phoenix[root].expiry, start + min(6+i, 10))
+                self.advance(.3)
+
+    def test_summon_source_is_owner_scoped_and_bonus_is_optional(self):
+        self.s.relics = NS(levels={'h104': {21: 18}, 'h113': {21: 0}})
+        root, cid = self.firebird()
+        calls = []
+        def bonus(source, target):
+            calls.append((source, target))
+            return .25
+        self.s.osiris_summon_bonus = bonus
+        self.s.hit(cid)
+        self.assertEqual(calls, [(phoenix_radius.Source(b'p', 'h113', root, cid, 1842, (21,)), b'm')])
+        self.assertEqual(self.s.monsters[b'm'], HP - 65 * 1.25)
+        self.s.fire()
+        self.assertEqual(len(calls), 1)
+        self.advance(.3)
+        self.s.avatar_id = b'new'
+        self.a.hit(cid, b'm', {})
+        self.assertEqual(len(calls), 1)
+
+    def practice_pass(self, cid, *, practice=True, z=-.1, heading=1.):
+        self.s.enemies.practice113 = practice
+        npc = self.s.npcs[b'm']
+        npc.prefab_id, npc.speed, npc.way = phoenix_radius.CAPTAIN, 0., []
+        info = {7: [0., 1., z], 8: [0., 1., 1.4], 42: [0., 0., heading]}
+        report = {1: cid, 4: info, 16: [{21:'m', 27:info[8]}]}
+        with patch('phoenix_radius.asyncio.get_running_loop') as loop:
+            self.s.send((3, report))
+            return loop.return_value.call_later
+
+    def test_one_outer_shell_hit_only_for_inward_static_practice_contact(self):
+        _, cid = self.firebird()
+        timer = self.practice_pass(cid)
+        timer.assert_called_once()
+        delay, callback, *args = timer.call_args.args
+        self.assertEqual(delay, .2)
+        self.advance(delay)
+        callback(*args)
+        self.advance(1.)
+        self.assertEqual(self.s.monsters, {b'm': HP-130, b'n': HP})
+
+    def test_outer_shell_ignores_field_exit_and_out_of_range(self):
+        _, cid = self.firebird()
+        for kwargs in ({'practice': False}, {'heading': -1.}, {'z': .9}):
+            self.practice_pass(cid, **kwargs).assert_not_called()
+            self.advance(.3)
+        self.assertEqual(self.s.monsters[b'm'], HP-195)
+
+    def test_projection_cancelled_by_new_report_movement_end_or_reset(self):
+        for reason in ('newer', 'moved', 'end', 'reset', 'immune'):
+            with self.subTest(reason=reason):
+                self.s = Arena()
+                self.a = self.s.abilities.osiris
+                _, cid = self.firebird()
+                timer = self.practice_pass(cid)
+                delay, callback, *args = timer.call_args.args
+                if reason == 'newer':
+                    self.s.hit(cid)
+                elif reason == 'moved':
+                    self.s.places[b'm'][0] += 1.
+                elif reason == 'end':
+                    self.s.send((11, {1:cid}))
+                elif reason == 'reset':
+                    self.a.reset()
+                else:
+                    self.s.npcs[b'm'].immune = True
+                self.advance(delay)
+                callback(*args)
+                self.assertEqual(self.s.monsters[b'm'], HP-65)
 
     def test_repeated_firebird_contact_after_expiry_does_not_restart_damage(self):
         root = self.combo(1841, 1842)

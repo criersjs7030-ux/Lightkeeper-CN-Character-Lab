@@ -138,7 +138,7 @@ class OsirisNative:
         if self._field:
             self.field_event(4, {1:self._field, 21:target.decode(), 16:[{21:target.decode()}]})
         self.s.log(f'h113 lock id={target!r} left={self._ward_left}')
-        self.tip(f'禁·影    已锁定    火凤 {self._ward_left}/3')
+        self.tip(self.text("lock", count=self._ward_left))
         x,y,z = self.s.position
         angle = self.s.yaw + (self._ward_left - 2)*2.0944
         u,v,w = self.s.places[target]

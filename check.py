@@ -17,6 +17,7 @@ for profile in ("h110", "h111", "h113", "h209", "h314", "h315"):
 import antonio
 import crystal
 import osiris
+import osiris_tips
 import prepare
 import sima
 import sjur
@@ -120,6 +121,49 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(a.button_skill(antonio.CREATE, 8), antonio.RECALL)
         a.started[8] = True
         self.assertIsNone(a.button_skill(antonio.CREATE, 8))
+
+    def test_osiris_tips_are_optional_per_session(self):
+        s = session("h113")
+        s.guids = {s.avatar_id: 1}
+        messages = []
+        s.entity_call = lambda name, text, eid: messages.append((name, text, eid))
+        with patch.dict(osiris.os.environ, {"DRGATE_OSIRIS_TIPS": "off"}):
+            quiet = osiris.Osiris(s)
+        with patch.dict(osiris.os.environ, {"DRGATE_OSIRIS_TIPS": "zh"}):
+            chinese = osiris.Osiris(s)
+        with patch.dict(osiris.os.environ, {}, clear=True):
+            standard = osiris.Osiris(s)
+        for actor in (quiet, chinese, standard):
+            actor.tip(actor.text("super"))
+        self.assertEqual(messages, [("ShowTips", language["super"], s.avatar_id)
+                                    for language in (osiris_tips.ZH, osiris_tips.EN)])
+        self.assertIn("Daybreak", standard.text("super"))
+        self.assertIn("黎明神剑", chinese.text("super"))
+
+    def test_osiris_prompt_options(self):
+        with patch.dict(sys.modules, {"msvcrt": NS()}):
+            parse = runpy.run_path(str(ROOT / "profiles" / "h113" / "run.py"))["parse"]
+        for flags, expected in (([], "en"), (["--tips", "en"], "en"),
+                                (["--tips", "zh"], "zh"), (["--tips", "off"], "off"),
+                                (["--quiet-tips"], "off")):
+            opts, extra = parse(["--range113", *flags, "--mouse"])
+            self.assertEqual(opts.tips, expected)
+            self.assertTrue(opts.range113)
+            self.assertEqual(extra, ["--mouse"])
+
+    def test_osiris_catalogue(self):
+        from string import Formatter
+        def arguments(template):
+            return {(field, spec) for _, field, spec, _ in Formatter().parse(template) if field}
+        self.assertEqual(osiris_tips.EN.keys(), osiris_tips.ZH.keys())
+        for key, template in osiris_tips.EN.items():
+            with self.subTest(key=key):
+                self.assertEqual(arguments(template), arguments(osiris_tips.ZH[key]))
+                line = template.format(wisdom=3, energy=160, stacks=2, amount=5, seconds=4.5,
+                                       count=2, health=osiris_tips.EN["full"])
+                self.assertTrue(line.isascii())
+        self.assertEqual(osiris_tips.EN[1842].format(energy=160, stacks=3),
+                         "Homing phoenix   Solar 160/200   Reckoning 3")
 
     def test_osiris_branches_and_timeout(self):
         a = osiris.Osiris(session("h113"))

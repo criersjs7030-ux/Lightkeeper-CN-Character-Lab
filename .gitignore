@@ -17,6 +17,14 @@
 !/profiles/h113/server/osiris.py
 !/profiles/h113/server/osiris_effects.py
 !/profiles/h113/server/osiris_native.py
+!/profiles/h113/server/phoenix_radius.py
+!/profiles/h113/server/osiris_tips.py
+!/profiles/h113/presentation/README.md
+!/profiles/h113/presentation/idle.h
+!/profiles/h113/presentation/feather.glsl
+!/profiles/h113/presentation/crystal.vert.glsl
+!/profiles/h113/presentation/crystal.frag.glsl
+!/profiles/h113/presentation/check_idle.c
 !/profiles/h113/Relic113.cs
 !/profiles/h113/build-panel.ps1
 !/profiles/h209/server/sima.py

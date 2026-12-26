@@ -7,8 +7,10 @@ and when energy is awarded are local rules, not recovered server values.
 import math
 import time
 
+from phoenix_radius import FIRE, Phoenix
 
-FIRE, FLARE, HEAL, WARD = 1842, 1845, 1849, 1851
+
+FLARE, HEAL, WARD = 1845, 1849, 1851
 SWORD, DASH, DIVE, HOVER = 2203, 2204, 2207, 2208
 BRANCHES = (FIRE, FLARE, HEAL, WARD)
 SUPER_MOVES = (SWORD, DASH, DIVE, HOVER)
@@ -23,7 +25,7 @@ class OsirisEffects:
         self.weak, self._weak_charges, self._weak_ready = {}, {}, {}
         self._slow = {}
         self._pending, self._casts, self._phases = {}, {}, {}
-        self._phoenix = None
+        self._phoenix = {}
         self._support_until = self._support_at = self._precision_at = 0.
         self._ward_until = self._ward_at = 0.
         self._ward_left, self._ward_root = 0, None
@@ -56,7 +58,7 @@ class OsirisEffects:
 
     def support_heal(self, amount):
         gain = self._heal(amount, HEAL)
-        self._support_note = f'生命 +{gain:g}' if gain else '生命已满'
+        self._support_note = self.text("heal", amount=gain) if gain else self.text("full")
         return self._support_note
 
     def _valid(self, target):
@@ -139,7 +141,9 @@ class OsirisEffects:
         self.s.log(f'h113 effect cast skill={skill} root={root}')
         if skill in BRANCHES:
             self._set_stacks(self.stacks + 3)
-        if skill in (FIRE, FLARE, SWORD):
+        if skill == FIRE:
+            self._phoenix[root] = Phoenix(root, now)
+        elif skill in (FLARE, SWORD):
             if skill == SWORD:
                 step = self._sword_step % 3 + 1 if now < self._sword_until else 1
                 self._sword_step = self._phases.setdefault(root, step)
@@ -193,15 +197,12 @@ class OsirisEffects:
         if target is None or not self._valid(target):
             return
         pos = self.s.places[target]
-        if skill == FIRE:
-            self._phoenix = dict(target=target, expiry=now+5., end=now+10., next=now+1.)
-            self._burn(target, hit, now)
-        elif skill == FLARE:
+        if skill == FLARE:
             if self.damage(target, hit, 75., FLARE) and self._valid(target):
                 self.weak[target] = now + 6.
                 self._weak_charges[target], self._weak_ready[target] = 6, now
                 self.buff(target, 2711, 6., weakCnt=6)
-                self.tip('焚·影    射击新生弱点，击破后换位    6秒')
+                self.tip(self.text("expose"))
         elif skill == SWORD and self.super_on():
             phase = self._phases.pop(root, 1)
             power = 160. if phase == 3 else 100.
@@ -212,15 +213,6 @@ class OsirisEffects:
             self.damage(target, hit, power, SWORD)
             for mob in others:
                 self.damage(mob, {}, power, SWORD)
-
-    def _burn(self, target, hit, now):
-        phoenix = self._phoenix
-        if phoenix is None:
-            return
-        self.fx('e113a2_enhance_bullet', self.s.places.get(target), .48, .6)
-        if self.damage(target, hit, 52., FIRE) and self.s.monsters.get(target, 0) <= 0:
-            phoenix['expiry'] = min(phoenix['end'], phoenix['expiry'] + 1.)
-            self.s.log(f'h113 phoenix kill remaining={phoenix["expiry"]-now:.2f}')
 
     def _intercept(self, target, now):
         self._locked = None
@@ -248,12 +240,12 @@ class OsirisEffects:
         notes = []
         if accurate:
             self.change(4., 'precision', now)
-            notes.append('弱点击破' if marked else '精准命中')
-            notes.append(f'投影 +{self.energy-before:g}' if before < 200 else '投影已满')
+            notes.append(self.text("break" if marked else "precision"))
+            notes.append(self.text("charge", amount=self.energy-before) if before < 200 else self.text("charged"))
             if self._support_until > now >= self._precision_at:
                 self._precision_at = now + .3
                 self.extend_support(now)
-                notes.append(f'{self.support_heal(25.)}  火凤 {self._support_until-now:.1f}秒')
+                notes.append(self.text("extend", health=self.support_heal(25.), seconds=self._support_until-now))
             self.s.log(f'h113 precise part={hit.get(26)} mark={marked} support={max(0., self._support_until-now):.1f}')
         if marked and self._valid(target):
             self._weak_charges[target] -= 1
@@ -271,7 +263,7 @@ class OsirisEffects:
                         (x+.45*math.cos(self.s.yaw), y+1.6, z-.45*math.sin(self.s.yaw)),
                         (u, v+1.1, w), now, .26, 1.6)
             self.damage(target, hit, 44., 824)
-            notes.append(f'幻影射击 · 清算 {self.stacks}')
+            notes.append(self.text("phantom", stacks=self.stacks))
         if notes and (marked or now >= self._feedback_at):
             self._feedback_at = now + .45
             self.tip('    '.join(notes))
@@ -304,22 +296,13 @@ class OsirisEffects:
         for target, expiry in list(self._slow.items()):
             if now >= expiry or self.s.monsters.get(target, 0) <= 0:
                 del self._slow[target]
-        phoenix = self._phoenix
-        if phoenix:
-            if now >= phoenix['expiry']:
-                self._phoenix = None
-            elif now >= phoenix['next']:
-                phoenix['next'] += 1.
-                target = phoenix['target']
-                if not self._valid(target):
-                    target = self._aim(self.s.position, self.s.yaw, FIRE)
-                    phoenix['target'] = target
-                if target and self.s.position is not None and math.dist(self.s.position, self.s.places[target]) <= 32.:
-                    self._burn(target, {}, now)
+        for root, bird in list(self._phoenix.items()):
+            if now >= bird.expiry:
+                del self._phoenix[root]
         if self._support_until and self._support_at <= now and self._support_at <= self._support_until:
             if now < self._support_until + .2:
                 if self._heal(20., HEAL) and now >= self._feedback_at:
-                    self.tip(f'禁·凤  生命回复中    剩余 {max(0.,self._support_until-now):.1f}秒')
+                    self.tip(self.text("regen", seconds=max(0., self._support_until-now)))
                     self._feedback_at = now + 1.5
             self._support_at += 1.
         if self._support_until and now >= self._support_until:
