@@ -224,6 +224,6 @@ All 14 profiles passed patch and roster checks against the pinned base. Colossus
 
 Contributions that isolate a reproducible behavior are welcome. Please include the profile, revision, input sequence and expected vs observed behavior. Keep client data, personal saves and raw logs out of issues and pull requests.
 
-OpenAI Codex assisted with implementation, debugging and testing.
+[OpenAI Codex](https://github.com/codex) assisted with implementation, debugging and testing.
 
 Unofficial community experiments. The upstream code is credited in [NOTICE.md](NOTICE.md). The profile changes, packaging and tests are distributed under [GNU AGPL v3 only](LICENSE) with the same additional permission. Game content belongs to its respective owners. No affiliation with or endorsement by NetEase or Bungie.
