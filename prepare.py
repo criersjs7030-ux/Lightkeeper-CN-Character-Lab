@@ -18,6 +18,7 @@ PROFILES = {
     "h209": ("server/sima.py", "test_skill_loop.py"),
     "h314": ("server/sjur.py", "test_skill_loop.py"),
     "h315": ("server/wolf315.py", "test_skill_loop.py"),
+    "colossus": ("server/redwolf.py", "test_skill_loop.py"),
     "hammer201": ("server/hammer.py", "test_skill_loop.py"),
     "axe203": ("server/axe.py", "server/axe_rules.py", "test_skill_loop.py", "test_rules.py"),
     "shield207": ("server/shield.py", "server/shield_rules.py", "test_skill_loop.py"),
@@ -26,12 +27,13 @@ PROFILES = {
     "horus107": ("server/horus.py", "test_skill_loop.py"),
     "tdb114": (),
 }
-# Git blob IDs from the six affected upstream files. Normalize checkout newlines.
+# Git blob IDs from affected upstream files. Normalize checkout newlines.
 BLOBS = {
     "abilities.py": "87c93fce826ed9e814dd4598ff23d75712fb228b",
     "characters.py": "d72f89c978281aa2307ff24934ecf9010b02bd74",
     "combat.py": "e81a9624b141c107d72af7398152dde6422b61c4",
     "enemies.py": "308325484c1013891cf9a05edc75d243ffbe32ed",
+    "gate.py": "9e2073763a88d2bf1ec39bbf5eb9212e718a6fab",
     "prologue.py": "8d61f62a562348ff8fe9e8fbab29e62fa3c9db27",
     "sparrow.py": "1438eda1ae230fa35b07db0447330f7a1626240f",
 }

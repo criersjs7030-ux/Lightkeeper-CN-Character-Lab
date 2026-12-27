@@ -4,6 +4,8 @@
 
 Open **Characters → Overview** and click the star next to Tan-2's name. Watch Osiris raise the crystal, try **Q → Q** on a target, then use the same star to switch back. Both characters keep their own relic levels, weapons and artifacts within one session.
 
+The star reuses Tan-2’s native slot. V12 adds no separate Osiris card. The CN client read the original development tables but failed to load our repacked character and relic tables in testing. We have yet to isolate the cause or confirm whether the package layout or index contributed. Changing the server roster alone cannot make the client recognize a new entry. Some menus therefore still look up Tan-2’s data. When Osiris is selected, the PC overlay replaces the visible portrait, name and relic skill descriptions in the supported views.
+
 V12 is a Windows PC source release for people with a working local CN environment. It combines the lab's [practice server](server), [PC interface](ui) and [model integration](model). Use a new folder for each build. Keep your main save and installation separate.
 
 ## Before building

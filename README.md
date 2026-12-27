@@ -6,13 +6,40 @@ Character restoration for Destiny: Rising CN, built on Project Lightkeeper. Expl
 
 | Project | Where to start |
 | --- | --- |
+| **[Kit restoration progress](#kit-restoration-progress)** | Compare 12 kits by grade, icons and effects, passive, weapon mastery and three traits. |
+| **[Special loadouts](#special-loadouts)** | [Colossus Wolf](profiles/colossus) with floating cannons, a parry and a greatsword. |
 | **[Osiris model and roster](integrations/osiris)** | [Build V12](integrations/osiris/v12) · [Preview the idle](profiles/h113/preview) · [Combat guide](#osiris-on-the-practice-range) |
 | **[Released character mechanics](#released-character-mechanics)** | [Tariq · h311](mechanics/tarik/README.md) covers passive energy gain and weapon mastery. |
 | **[Unreleased character kits](#unreleased-character-kits)** | Explore six experimental kits, including [203 · Flamefront](profiles/axe203), and one native roster test. |
 | **[Legacy kits](#legacy-kits)** | An alternate awakened Wolf, Solar Hammer, Jaren’s Golden Gun and Osiris’s Eye of Horus. |
 | **[Very early prototypes](#very-early-prototypes)** | Sentinel Shield and Trick Daggers still lack usable sets of dedicated skill icons. |
 
-[Check the code and prepare a profile](#check-the-code) · Choose from 13 independent profiles.
+[Check the code and prepare a profile](#check-the-code) · Choose from 14 independent profiles.
+
+## Kit restoration progress
+
+These grades describe **what you can try in this repository today**. The original development status and live balance are unverified. S includes model, roster and progression work. A supports a sustained combat loop. B tests interactions from older designs. C still lacks usable sets of dedicated icons. An icon key in the CN tables can coexist with a borrowed action icon on the HUD.
+
+| Grade | Kit | Icons and effects | Relic passive and weapon mastery | Three traits |
+| --- | --- | --- | --- | --- |
+| S | [Osiris h113 · V12](integrations/osiris/v12) | Custom portrait, four HUD icons reused on the relic page, phoenix and Super effects | Solar energy gain and Phantom Shot bonus hits | Opening damage reduction and Wisdom stacks work. Third trait unverified |
+| A | [Sima Mir h209](profiles/h209) | Visible infestation and ambush field, simulated shard pickups | Shards restore shields. Rocket mastery adds a hit | Extra shielding and shard generation simulated. Ally interactions unverified |
+| A | [Alternate awakened Wolf h315](profiles/h315) | Sword field and split projectiles | Three passive stacks empower Q or V. Six mastery stacks boost the next weapon hit | Full set unverified |
+| A | [Sjur Eido h314](profiles/h314) | Hunt marks, armor and Super arrows | Full passive energy empowers the next arrow. Rank-one mastery adds damage against marked targets | Armor charging simulated. Two traits unverified |
+| A | [Antonio h111](profiles/h111) | A proxy shows the construct | Three energy states. Every fifth gun hit deals mastery damage based on invasion stacks | Assist shots bounce at high energy. Two traits unverified |
+| A | [Crystal h110](profiles/h110) | Decoys, freeze and charged beam. Reticle sometimes fails | Marked hits restore energy. Four mastery stacks empower the next shot | Full set unverified |
+| B | [Flamefront 203](profiles/axe203) | Dedicated icon keys, borrowed HUD icons, visible vortex | Skill hits shield the player. Separate mastery unconfirmed | Simulated Super energy refunds and independent Q and V cooldown refunds on kills |
+| B | [Solar Hammer 201](profiles/hammer201) | Borrowed icons, sunspots and hammer fragments | Sunspots heal on pickup. Separate mastery unconfirmed | Fragment blasts, extra flares and sunspots from Solar weapon kills during V |
+| B | [Eye of Horus 107](profiles/horus107) | Borrowed icons, hover, dive and fire ring | Airborne precision grants energy. Recoil reduction missing. Separate mastery unconfirmed | Auto-reload, hover extension on kills and bonus gun damage inside the ring |
+| B | [Golden Gun 303](profiles/gold303) | Borrowed actions and simulated scout targeting | Critical-health kill recovery simulated. Current Jaren mastery excluded | Simulated kill reloads, post-dodge refunds and blasts on marked deaths |
+| C | [Trick Daggers 302](profiles/trick302) | Dedicated icon keys, borrowed HUD icons, visible smoke and explosions | Covering enemies starts recovery. Separate mastery unconfirmed | Repeated hits ramp up, smoke refunds energy and knives mark targets |
+| C | [Sentinel Shield 207](profiles/shield207) | Borrowed icons, camera-dependent shield effects | Shield drops and pickups simulated. Separate mastery unconfirmed | Extra throws and bash refunds implemented. Ally bonus behind the shield untested |
+
+## Special loadouts
+
+[Colossus Wolf · h30801](profiles/colossus) is a standalone story loadout outside the grading table. Prepare it with the `colossus` command below, supply your own CN data and disposable save as described in its guide, then run `python -I -B run.py --range` from the prepared directory.
+
+Hold fire at range to use the floating cannons. Q shows the block on the two-target range. Use `python -I -B run.py --boss` for the counter, which needs attack 04 or 05 from the second phase of the M10 boss. Press F for about 15 seconds of greatsword combat. Use the left mouse button for melee and Q to dash. This profile covers the combat sequence only. The full mission and native progression are outside its scope.
 
 ## Osiris model and roster
 
@@ -20,7 +47,9 @@ Character restoration for Destiny: Rising CN, built on Project Lightkeeper. Expl
 
 **[Start with Osiris V12](integrations/osiris/v12)** for the PC model, custom portrait, name and relic panel, weapon changes, artifacts and independent relic upgrades. In **Characters → Overview**, click the star beside Tan-2's name to switch to Osiris. Try [Q → Q on the range](#osiris-on-the-practice-range), then click the star again to return to Tan-2 without restarting.
 
-Both characters share **one native roster slot**. The PC renderer draws Osiris's details over parts of the CN interface. The server tracks each loadout separately. Some menus still use Tan-2's labels. The older [roster-only experiment](profiles/h113/roster) keeps the original restrictions.
+**Why is there no separate Osiris card?** The CN client read the original development tables, but our test build failed to load the repacked character and relic tables. The cause is still open, including whether the package layout or index played a part. Editing the server roster alone cannot supply a character record the client can use.
+
+V12 switches between both characters through **Tan-2’s existing roster slot**. The server saves their equipment and relic levels separately. Because some native views still look up Tan-2 through that slot, the PC renderer overlays Osiris’s portrait, name and relic descriptions while he is selected. Some menus still show Tan-2’s labels. The older [roster-only experiment](profiles/h113/roster) keeps the original restrictions.
 
 The [idle and shader source](profiles/h113/presentation) covers the palm crystal dissolving into 144 fragments, the collar correction and feather motion. The [render adapter](profiles/h113/render) supports a standalone preview and Vulkan. The server profile alone displays the existing client model.
 
@@ -35,7 +64,7 @@ To use the model in the CN practice range, follow these steps in order.
 
 ## Released character mechanics
 
-[**Tariq · h311**](mechanics/tarik/README.md) restores passive energy gain and weapon mastery using measurements from the live CN practice range. The guide covers how hits on multiple targets and additional mastery hits contribute to the meter. This work has its own checks and sits outside the 13 test profiles.
+[**Tariq · h311**](mechanics/tarik/README.md) restores passive energy gain and weapon mastery using measurements from the live CN practice range. The guide covers how hits on multiple targets and additional mastery hits contribute to the meter. This work has its own checks and sits outside the 14 test profiles.
 
 ## Unreleased character kits
 
@@ -131,7 +160,7 @@ The CN client labels this Wolf variant `[315]TBD315`. It has its own relic (315)
 - **Q** leaves a field for four seconds. In a two-target CN test, each target took 235 damage followed by four ticks of 42. Empowered Q dealt 352.5 followed by four ticks of 63.
 - **V** splits three slashes, or six when empowered, across nearby targets. The original Z binding did not respond in the CN test, so this profile uses V. The code retains the names `Z` and `EZ`. If a confirmed cast produces no hit report within about 0.32 seconds, the server uses the center reported by the client to select targets.
 - **F** starts a 15-second Super. Hold fire to swing the sword. Both the main and split projectiles dealt damage in the CN test. The crossbow worked again after the Super ended.
-- Weapon hits also build a separate six-stack bonus. At six stacks, the next weapon hit dealt an extra 188 damage in the test.
+- Weapon hits also build a separate six-stack mastery bonus. At six stacks, the next weapon hit dealt an extra 188 damage in the test.
 
 Stack triggers, targeting, timing and damage are local estimates. This profile leaves H308's awakening and cooldowns unchanged.
 
@@ -166,6 +195,7 @@ python -I -B prepare.py h314 ../lk-base/server ../lk-tests/local/h314/skill_loop
 python -I -B prepare.py h113 ../lk-base/server ../lk-tests/local/h113/skill_loop
 python -I -B prepare.py h111 ../lk-base/server ../lk-tests/local/h111/skill_loop
 python -I -B prepare.py tdb114 ../lk-base/server ../lk-tests/local/tdb114/native
+python -I -B prepare.py colossus ../lk-base/server ../lk-tests/local/colossus/skill_loop
 python -I -B prepare.py hammer201 ../lk-base/server ../lk-tests/local/hammer201/skill_loop
 python -I -B prepare.py gold303 ../lk-base/server ../lk-tests/local/gold303/skill_loop
 python -I -B prepare.py horus107 ../lk-base/server ../lk-tests/local/horus107/skill_loop
@@ -175,7 +205,7 @@ python -I -B prepare.py trick302 ../lk-base/server ../lk-tests/local/trick302/sk
 
 `prepare.py` checks the upstream source, copies Python files, applies **one** profile’s patch and refuses to overwrite an existing output. The h111 and h113 profiles each retain h114 in their test roster. The h110, h209, h314 and h315 profiles each add only their own character to the normal roster filter. All seven original profiles change that filter. Do not stack the patches or apply them to your normal save installation.
 
-The six additional profiles (`hammer201`, `axe203`, `shield207`, `trick302`, `gold303` and `horus107`) ship as source only. Each requires your own matching CN data and a separate test save. They use existing character entries and have no independent native progression. See each profile’s README for its requirements.
+The seven additional profiles (`colossus`, `hammer201`, `axe203`, `shield207`, `trick302`, `gold303` and `horus107`) ship as source only. Each requires your own matching CN data and a separate test save. They have no independent native progression. See each profile’s README for its requirements.
 
 ## What's needed for integration
 
@@ -190,7 +220,7 @@ This repository ships source and an AI-generated portrait for V12. **No APK, cli
 
 ## Verification and credits
 
-All 13 profiles passed patch and roster checks against the pinned base. Solar Hammer passed 12 combat simulations with local CN data. The revised h113 profile passed 50 integration tests with local data, including English, Chinese and hidden prompts. Previous runs passed 70 H315, 39 H110, 34 Sima Mir, 24 Sjur Eido and 21 Antonio integration tests. These checks exercise the local implementation. The former live server behavior remains unverified. The Windows panel was compiled separately.
+All 14 profiles passed patch and roster checks against the pinned base. Colossus Wolf passed four combat checks. Solar Hammer passed 12 combat simulations with local CN data. The revised h113 profile passed 50 integration tests with local data, including English, Chinese and hidden prompts. Previous runs passed 70 H315, 39 H110, 34 Sima Mir, 24 Sjur Eido and 21 Antonio integration tests. These checks exercise the local implementation. The former live server behavior remains unverified. The Windows panel was compiled separately.
 
 Contributions that isolate a reproducible behavior are welcome. Please include the profile, revision, input sequence and expected vs observed behavior. Keep client data, personal saves and raw logs out of issues and pull requests.
 

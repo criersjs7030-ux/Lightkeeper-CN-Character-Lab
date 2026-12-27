@@ -12,6 +12,8 @@
 !/profiles/*/integration.patch
 !/profiles/*/run.py
 !/profiles/*/test_skill_loop.py
+!/profiles/colossus/README.md
+!/profiles/colossus/server/redwolf.py
 !/profiles/hammer201/README.md
 !/profiles/hammer201/server/hammer.py
 !/profiles/axe203/README.md

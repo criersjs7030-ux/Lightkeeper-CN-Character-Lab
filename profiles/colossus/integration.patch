@@ -1,0 +1,233 @@
+diff --git a/server/abilities.py b/server/abilities.py
+--- a/server/abilities.py
++++ b/server/abilities.py
+@@ -14,6 +14,7 @@
+ 
+ import combat
+ import prologue
++from redwolf import RedWolf
+ 
+ KEY_ID, KEY_PARENT, KEY_SPELL = 1, 3, 11  # USkillLiteContextKey.LogicContextKeyCode
+ SUPER_ENERGY, SUPER_SHOOT = 10, 60  # UConst.FireTypeEnum.TRANSFORM_POWER and SUPER_POWER_SHOOT: what the buttons of the Super
+@@ -106,6 +107,7 @@
+     """Those of a session's player."""
+     def __init__(self, session):
+         self.session = session
++        self.red = RedWolf(self)
+         self.own, self.known = {}, {}  # the skills of the character, and those that the client has got from us
+         self.spells, self.skills = {}, {}  # the number of an effect -> its spell, and the skill it comes from
+         self.swung, self.blow = 0.0, 1.0  # the last heavy blow with a sword, and how much of a light one it was
+@@ -118,17 +120,21 @@
+ 
+     def first(self, role, weapon):
+         """The skills for the login."""
+-        self.own = of(role)
++        self.red.reset()
++        self.own = self.red.buttons() if role == "h30801" else of(role)
+         self.known = prologue.skills([*shots(weapon), *self.own], buttons=self.own)
++        self.red.configure(self.known)
+         return self.known
+ 
+     def become(self, role, weapon):
+-        self.own = of(role)
++        self.red.reset()
++        self.own = self.red.buttons() if role == "h30801" else of(role)
+         self.hold(weapon)
+ 
+     def hold(self, weapon):
+         """The player has this weapon in his hands: its skills and those of the character are the ones he has now."""
+         new = prologue.skills([*shots(weapon), *self.own], buttons=self.own)
++        self.red.configure(new)
+         maps = [(name, new.get(name, {}), self.known.get(name, {})) for name in ("SkillLite_skillData", "Slot_slotData")]
+         for name, now, before in maps:
+             for key in before:
+@@ -247,6 +253,7 @@
+ 
+     def tick(self, now):
+         """Ten times a second."""
++        self.red.tick(now)
+         for enemy, (until, again, cost, skill) in list(self.fires.items()):
+             if self.session.monsters.get(enemy, 0) <= 0:  # the client puts out the fires of the dead
+                 del self.fires[enemy]
+diff --git a/server/characters.py b/server/characters.py
+--- a/server/characters.py
++++ b/server/characters.py
+@@ -16,7 +16,7 @@
+ @functools.lru_cache(None)
+ def everybody():
+     """The characters of the game: role -> RoleData. (The others are for a trial or a mission, or were never finished.)"""
+-    return {role: data for role, data in combat.table("RoleData").items() if role[0] == "h" and data.get("isFormal")} or {WOLF: {}}
++    return {role: data for role, data in combat.table("RoleData").items() if role[0] == "h" and (data.get("isFormal") or role == "h30801")} or {WOLF: {}}
+ 
+ 
+ def relic(role):
+@@ -94,11 +94,15 @@
+         session, me = self.session, self.session.avatar_id
+         if role == self.role or role not in self.equips:
+             return
++        previous = self.role
+         session.abilities.leave()
+         session.set_props(me, {"Role_preSwitchRoleID": role})
+         self.role = session.avatar["role"] = role
+         gate.DB.save()
+         weapons = self.wear()
++        if "h30801" in (role, previous):
++            for slot in self.equips[previous].keys() - self.equips[role].keys():
++                session.set_attr(me, ["Equip_weaponUid", slot], "")
+         for slot, uid in self.equips[role].items():
+             session.set_attr(me, ["Equip_weaponUid", slot], uid)
+         if relic(role):
+diff --git a/server/combat.py b/server/combat.py
+--- a/server/combat.py
++++ b/server/combat.py
+@@ -438,6 +438,11 @@
+         now = time.monotonic()
+         if self.dead or now < self.hurt:
+             return
++        if enemy and self.session.characters.role == "h30801":
++            if self.session.abilities.red.defend(enemy, skill, now):
++                return
++            # Local durability for the isolated M10 encounter.
++            damage *= .35 if self.session.abilities.red.melee else .6
+         self.hurt, damage = now, damage * self.session.abilities.guard * (self.toughness(enemy) if enemy else 1.0)
+         caught = min(self.life["shield"], damage * SHIELD_RATE)
+         left = damage - caught / SHIELD_RATE
+diff --git a/server/gate.py b/server/gate.py
+--- a/server/gate.py
++++ b/server/gate.py
+@@ -634,7 +634,11 @@
+                 reached = avatar.get("prologue_step")
+                 self.enter_dungeon(PROLOGUE_M1, prologue.STORY[prologue.checkpoint(reached)]["back"] if reached else None)
+             elif spaceno:
+-                self.enter_space(spaceno, SPAWN, 0.0)
++                if spaceno == 6029 and os.environ.get("DRGATE_RED_BOSS") == "1":
++                    self.enter_space(spaceno, SPAWN, math.radians(-45.375162))
++                    self.dungeon = 602901
++                else:
++                    self.enter_space(spaceno, SPAWN, 0.0)
+ 
+     def enter_dungeon(self, dungeon, start=None, **more):
+         """Experimental: a dungeon (DungeonData) is a space plus {"dungeon": id} in exData. The client
+@@ -1317,6 +1321,8 @@
+     roles = game_table("RoleData")
+     for key in (f"h{reliquary}", f"g{reliquary}"):
+         ids = ids or [roles.get(key, {})[k] for k in ("Slot1Weapon", "Slot2Weapon") if k in roles.get(key, {})]
++    if reliquary == 30801:
++        ids = ["o3949"]
+     ids = ids or DEFAULT_WEAPONS
+     weapons, equips = {}, {}
+     for n, weapon_id in enumerate(ids):
+diff --git a/server/prologue.py b/server/prologue.py
+--- a/server/prologue.py
++++ b/server/prologue.py
+@@ -731,9 +731,14 @@
+         hidden until its state (State.SyncStateData) has Alive. more: other properties"""
+         prefab = table("BasePrefab/MonsterPrefab")[prefab_id]
+         weapons = {w: {"weaponID": w, "isShow": True, "attachBone": "", "exoticResonance": {}} for w in prefab.get("weaponIDList", [])}
++        final = {"maxHP": hp}
++        if self.enemies.is_red_boss() and prefab_id == "M10_Cabal_Centurion_BFG_Boss_Stage2":
++            full = self.enemies.m10shield = hp * 9. / 97.
++            final["maxShield"] = full
++            more.update(shieldType=0, shield=full, maxshield=full)
+         eid = self.create_in_space("Monster", dict(prefab["Property"], prefabID=prefab_id, hp=hp, maxhp=hp, level=self.combat.level, camp=camp,
+                                                    rotation=[0.0, yaw, 0.0], Weapon_weapons=weapons,
+-                                                   finalValue={"maxHP": hp},  # for its health bar
++                                                   finalValue=final,  # for its health bar
+                                                    combatSceneId=self.combat.scene, WeakSpot_weakSpotData={
+                                                        name: {"weakSpotName": name, "state": spot["initialState"]}
+                                                        for name, spot in combat.weak_spots(prefab_id).items()}, **more), position)
+@@ -760,6 +765,8 @@
+                     self.combat.hit(data.get(KEY_ID))
+                 elif self.sparrow.eid in reached:
+                     self.combat.hit(data.get(KEY_ID), self.sparrow)
++                continue
++            if not self.beginner and self.characters.role == "h30801" and self.abilities.red.event(command, data):
+                 continue
+             if command == CMD_START and data.get(KEY_SKILL) == FLAMES_SKILL:
+                 self.unfreeze()
+@@ -817,6 +824,8 @@
+         """how: the id of the weapon, or the number of the skill."""
+         hp, enemy = self.monsters.get(monster, 0), self.enemies.find(monster)
+         if hp <= 0 or enemy and enemy.immune or self.guarded(monster):
++            return
++        if self.enemies.is_red_boss() and self.enemies.blocked(enemy, amount, how):
+             return
+         self.way = math.inf, 0.0, self.way[2]
+         if enemy:
+diff --git a/server/enemies.py b/server/enemies.py
+--- a/server/enemies.py
++++ b/server/enemies.py
+@@ -180,6 +180,10 @@
+ 
+     def arrive(self):
+         self.since, self.safe = time.monotonic(), self.session.position
++        self.m10spawn, self.m10shield = False, 0.
++        if self.red_practice() or self.is_red_boss():
++            self.groups.clear()
++            return
+         self.groups += level_groups(self.session.spaceno) if combat.table("BasePrefab/MonsterPrefab") else []
+         if os.environ.get("DRGATE_LEVELS") == "1":
+             armed, scripts = self.session.strikes.needs()
+@@ -347,10 +351,51 @@
+             if e.wait < math.inf:
+                 e.wait = time.monotonic() + random.uniform(*(HASTE if e.blade and not e.gun else REST))
+ 
++    def is_red_boss(self):
++        return os.environ.get("DRGATE_RED_BOSS") == "1" and self.session.spaceno == 6029
++
++    def red_practice(self):
++        return os.environ.get("DRGATE_RED_RANGE") == "1" and self.session.spaceno == 100201
++
++    def blocked(self, enemy, amount, how):
++        # The pinned revision has no shields.py. Only M10 uses this barrier.
++        if not enemy or enemy.prefab_id != "M10_Cabal_Centurion_BFG_Boss_Stage2" or not self.m10shield:
++            return False
++        broken = how in (3121, 3122)
++        self.m10shield = 0. if broken else max(1., self.m10shield - amount * .3)
++        self.session.set_props(enemy.eid, {"shield": self.m10shield})
++        if broken:
++            self.session.log(f"M10 shield broken by {how}")
++        return not broken
++
+     def tick(self):
+         """Ten times a second."""
+         player, now, moved = self.session.position, time.monotonic(), []
+         if player is None:
++            return
++        if self.is_red_boss() and self.session.settled and not self.m10spawn and now - self.since > 2:
++            from copy import copy
++            prefab = "M10_Cabal_Centurion_BFG_Boss_Stage2"
++            self.m10spawn = True
++            fight = self.session.combat
++            hp = combat.health(prefab, "M10", fight.level)
++            eid = self.add(prefab, [-335.453888, -1.000413, 1134.908813], 134.389722, hp)
++            enemy = self.find(eid)
++            # The pinned server predates the extra M10 attacks. Keep the
++            # adjusted ranges local to this spawn, away from cached skills.
++            reach = {"MS_Centurion_M10_02": 45., "MS_Centurion_M10_04": 12., "MS_Centurion_M10_05": 5.}
++            for name, attack in combat.skills(prefab, fight.scene, fight.level, tuple(reach)).items():
++                if attack.known:
++                    enemy.blows[name] = copy(attack)
++                    enemy.blows[name].reach = reach[name]
++            enemy.blade = bool(enemy.blows)
++            self.session.log(f"M10 spawned Stage2 hp={hp} attacks={list(enemy.blows)}")
++        if self.red_practice():
++            if self.session.arrived and not self.groups and now - self.since > 1.2:
++                x, y, z = player
++                for dx, dz in ((-.27, 4.15), (3.45, 5.35)):
++                    self.add("Common_Fallen_Captain_Rifle_Head", [x + dx, y, z + dz], 180., 50000.)
++                self.session.log("M10 range ready")
+             return
+         if not self.session.arrived:
+             self.lose(now)
+@@ -463,7 +508,9 @@
+         """The way of an enemy that only strikes: to the player."""
+         way = self.towards(enemy, player) if sees else self.ground.way(enemy.pos, group.spot)
+         if way and math.dist(enemy.pos, way[-1]) > combat.REACH and (enemy.bursts or self.allowed(enemy, way[-1])):
+-            return shorter([enemy.pos, *way], -CLOSE), RUN
++            stop = 3.9 if self.is_red_boss() and enemy.prefab_id == "M10_Cabal_Centurion_BFG_Boss_Stage2" else CLOSE
++            if math.dist(enemy.pos, way[-1]) > stop:
++                return shorter([enemy.pos, *way], -stop), RUN
+ 
+     def better(self, enemy, group, player, sees, now):
+         """The way to a better place for an enemy with a gun, and whether it runs there."""
