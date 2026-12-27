@@ -148,7 +148,7 @@ PC 布局按 **T** 切换第三人称。演示视频单独用了三个靶子，�
 
 用 Python 运行 `python -I -B check.py`，可在没有游戏的情况下运行十五项检查，覆盖实验角色的技能联动、奥西里斯中英文提示和静默选项。测试使用 Python 3.14。
 
-使用 Git 准备一个独立的上游副本。在本仓库根目录执行前三条命令，检查补丁与角色筛选。随后从 12 条 `prepare.py` 命令中选择需要的测试档。
+使用 Git 准备一个独立的上游副本。在本仓库根目录执行前三条命令，检查补丁与角色筛选。随后选择所需测试档对应的 `prepare.py` 命令。
 
 ```sh
 git clone https://github.com/KIexster/Project-Lightkeeper.git ../lk-base
