@@ -18,6 +18,7 @@ PROFILES = {
     "h209": ("server/sima.py", "test_skill_loop.py"),
     "h314": ("server/sjur.py", "test_skill_loop.py"),
     "h315": ("server/wolf315.py", "test_skill_loop.py"),
+    "hammer201": ("server/hammer.py", "test_skill_loop.py"),
     "axe203": ("server/axe.py", "server/axe_rules.py", "test_skill_loop.py", "test_rules.py"),
     "shield207": ("server/shield.py", "server/shield_rules.py", "test_skill_loop.py"),
     "trick302": ("server/trick.py", "test_skill_loop.py"),

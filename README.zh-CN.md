@@ -9,10 +9,10 @@
 | **[奥西里斯模型与原生角色栏](integrations/osiris/README.md#中文)** | [安装 V12](integrations/osiris/v12/README.zh-CN.md) · [预览待机动作](profiles/h113/preview) · [靶场操作](#奥西里斯的靶场操作) |
 | **[正式角色机制修复](#正式角色机制修复)** | [塔里克 · h311](mechanics/tarik/README.zh-CN.md) 的遗物被动回能与武器精通 |
 | **[未上线角色技能组](#未上线角色技能组)** | 六套实验技能组，包括 [203 烈焰之锋](profiles/axe203)，另有一项原生角色栏测试。 |
-| **[旧方案](#旧方案)** | 另一版觉醒狼 H315、贾伦的旧版黄金枪、奥西里斯的荷鲁斯之眼。 |
+| **[旧方案](#旧方案)** | 另一版觉醒狼 H315、201 锻日之锤、贾伦的旧版黄金枪、奥西里斯的荷鲁斯之眼。 |
 | **[完成度非常低的角色](#完成度非常低的角色)** | 207 哨兵圣盾、302 诡术匕首。两套都缺少可用的独立技能图标。 |
 
-[验证代码并准备独立测试档](#验证方法) · 共 12 份，可按需选一份。
+[验证代码并准备独立测试档](#验证方法) · 共 13 份，可按需选一份。
 
 ## 奥西里斯模型与原生角色栏
 
@@ -35,7 +35,7 @@
 
 ## 正式角色机制修复
 
-[**塔里克 · h311**](mechanics/tarik/README.zh-CN.md) 根据国服原版靶场实测还原遗物被动回能与武器精通，记录一次命中多个目标、精通追加伤害时的回能变化。这项修复有自己的验证方法，独立于下方 12 份测试档。
+[**塔里克 · h311**](mechanics/tarik/README.zh-CN.md) 根据国服原版靶场实测还原遗物被动回能与武器精通，记录一次命中多个目标、精通追加伤害时的回能变化。这项修复有自己的验证方法，独立于下方 13 份测试档。
 
 ## 未上线角色技能组
 
@@ -119,6 +119,7 @@ PC 布局按 **T** 切换第三人称。演示视频单独用了三个靶子，�
 | 方案 | 靶场操作 | 与现有版本的关系 |
 | --- | --- | --- |
 | [H315 · 另一版觉醒狼「幼狼之嚎2」](profiles/h315) | [强化特技、剑气领域与超能](profiles/h315/server/wolf315.py) · [战斗测试](profiles/h315/test_skill_loop.py) | 使用遗物 315，保留 H308 的觉醒与冷却设置。特性、精通和天赋尚未做全。 |
+| [201 · 锻日之锤](profiles/hammer201) | Q 连放六段耀斑，站在太阳黑子上回血抵消 V 的扣血，开 F 后按住射击键连续投锤。 | 借用同网格的 `relic210` 和已有动作，原角色归属待确认。 |
 | [303 · 贾伦的黄金枪](profiles/gold303) | Q 闪身装填，V 放出侦查蜂，F 后按住射击键。超能中再按 Q 可补一发并延长持续时间。 | 以旧版黄金枪文案为依据，保留原有贾伦的技能和存档。 |
 | [107 · 奥西里斯的荷鲁斯之眼](profiles/horus107) | F 后跳起按 Q 滞空，射击积累火焰能量，V 放出火圈。 | 107 是旧遗物编号。此方案和[火凤版](#奥西里斯的靶场操作)都用 h113，务必分开存档。 |
 
@@ -161,6 +162,7 @@ python -I -B prepare.py h314 ../lk-base/server ../lk-tests/local/h314/skill_loop
 python -I -B prepare.py h113 ../lk-base/server ../lk-tests/local/h113/skill_loop
 python -I -B prepare.py h111 ../lk-base/server ../lk-tests/local/h111/skill_loop
 python -I -B prepare.py tdb114 ../lk-base/server ../lk-tests/local/tdb114/native
+python -I -B prepare.py hammer201 ../lk-base/server ../lk-tests/local/hammer201/skill_loop
 python -I -B prepare.py gold303 ../lk-base/server ../lk-tests/local/gold303/skill_loop
 python -I -B prepare.py horus107 ../lk-base/server ../lk-tests/local/horus107/skill_loop
 python -I -B prepare.py shield207 ../lk-base/server ../lk-tests/local/shield207/skill_loop
@@ -169,7 +171,7 @@ python -I -B prepare.py trick302 ../lk-base/server ../lk-tests/local/trick302/sk
 
 `prepare.py` 核对上游版本，复制 Python 源码，每次只应用一个补丁。已有的输出目录不会被覆盖。原有七份补丁都修改了角色筛选，h111 和 h113 还保留了 h114，h315、h110、h209 和 h314 各自只额外放行对应角色。请分目录使用，不要叠加，也不要覆盖日常存档所在的安装目录。
 
-新增的 `axe203`、`shield207`、`trick302`、`gold303` 和 `horus107` 只提供测试源码，需自备对应的国服数据和独立测试档。五套都借用现有角色条目，未接入独立原生养成。请按各目录的说明核对所需数据。
+新增的 `hammer201`、`axe203`、`shield207`、`trick302`、`gold303` 和 `horus107` 只提供测试源码，需自备对应的国服数据和独立测试档。六套都借用现有角色条目，未接入独立原生养成。请按各目录的说明核对所需数据。
 
 ## 数据依赖和实测范围
 
@@ -180,7 +182,7 @@ python -I -B prepare.py trick302 ../lk-base/server ../lk-tests/local/trick302/sk
 - 安东尼奥使用 `--active111`，靶场另加 `--range111`。不指定角色会用狼。奥西里斯靶场用 `--range113`。TDB114 启动时默认选择 114。
 - 奥西里斯的[浮层源码](profiles/h113/Relic113.cs)可在装有 .NET Framework 4.x 的 Windows 上用同目录的 `build-panel.ps1` 编译。没有自己准备的 `relic113.json` 时启动器会跳过浮层，字段和条目编号见 C# 源码的 `Entry` 和 `sections`。
 
-原有七份测试档已通过补丁和角色筛选检查。新版奥西里斯使用本地数据通过 50 项集成测试，覆盖英文、中文和隐藏提示。此前 H315 通过 70 项、H110 通过 39 项、西玛·米尔通过 34 项、苏尔·艾朵通过 24 项、安东尼奥通过 21 项集成测试。这些结果只能验证当前实现，无法证明与原服完全一致。
+13 份测试档均已通过补丁和角色筛选检查。锻日之锤另通过了 12 项战斗模拟。新版奥西里斯使用本地数据通过 50 项集成测试，覆盖英文、中文和隐藏提示。此前 H315 通过 70 项、H110 通过 39 项、西玛·米尔通过 34 项、苏尔·艾朵通过 24 项、安东尼奥通过 21 项集成测试。这些结果只能验证当前实现，无法证明与原服完全一致。
 
 欢迎提供角色、版本、按键顺序、预期和实际结果。请勿上传客户端文件、个人存档或原始日志。
 

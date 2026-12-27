@@ -334,7 +334,7 @@ class ModuleTests(unittest.TestCase):
 class ProfileTests(unittest.TestCase):
     def test_patch_and_roster(self):
         roles = ("h110", "h111", "h113", "h114", "h209", "h212", "h308", "h314", "h315", "h999")
-        hosts = dict(tdb114="h114", horus107="h113", axe203="h212",
+        hosts = dict(tdb114="h114", horus107="h113", hammer201="h212", axe203="h212",
                      shield207="h212", trick302="h212", gold303="h212")
         rows = {k: {"isFormal": k == "h308"} for k in roles}
         deps = dict(abilities=NS(), combat=NS(table=lambda name: rows), gate=NS(), rewards=NS())

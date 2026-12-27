@@ -9,10 +9,10 @@ Character restoration for Destiny: Rising CN, built on Project Lightkeeper. Expl
 | **[Osiris model and roster](integrations/osiris)** | [Build V12](integrations/osiris/v12) · [Preview the idle](profiles/h113/preview) · [Combat guide](#osiris-on-the-practice-range) |
 | **[Released character mechanics](#released-character-mechanics)** | [Tariq · h311](mechanics/tarik/README.md) covers passive energy gain and weapon mastery. |
 | **[Unreleased character kits](#unreleased-character-kits)** | Explore six experimental kits, including [203 · Flamefront](profiles/axe203), and one native roster test. |
-| **[Legacy kits](#legacy-kits)** | An alternate awakened Wolf, Jaren’s Golden Gun and Osiris’s Eye of Horus. |
+| **[Legacy kits](#legacy-kits)** | An alternate awakened Wolf, Solar Hammer, Jaren’s Golden Gun and Osiris’s Eye of Horus. |
 | **[Very early prototypes](#very-early-prototypes)** | Sentinel Shield and Trick Daggers still lack usable sets of dedicated skill icons. |
 
-[Check the code and prepare a profile](#check-the-code) · Choose from 12 independent profiles.
+[Check the code and prepare a profile](#check-the-code) · Choose from 13 independent profiles.
 
 ## Osiris model and roster
 
@@ -35,7 +35,7 @@ To use the model in the CN practice range, follow these steps in order.
 
 ## Released character mechanics
 
-[**Tariq · h311**](mechanics/tarik/README.md) restores passive energy gain and weapon mastery using measurements from the live CN practice range. The guide covers how hits on multiple targets and additional mastery hits contribute to the meter. This work has its own checks and sits outside the 12 test profiles.
+[**Tariq · h311**](mechanics/tarik/README.md) restores passive energy gain and weapon mastery using measurements from the live CN practice range. The guide covers how hits on multiple targets and additional mastery hits contribute to the meter. This work has its own checks and sits outside the 13 test profiles.
 
 ## Unreleased character kits
 
@@ -119,6 +119,7 @@ Each kit uses its own practice session and save. We group these variants by how 
 | Profile | What to try | How it relates to the current kit |
 | --- | --- | --- |
 | [H315 · Alternate awakened Wolf](profiles/h315) | [Empowered skills, sword field and Super](profiles/h315/server/wolf315.py) · [Combat tests](profiles/h315/test_skill_loop.py) | Relic 315 leaves H308’s awakening and cooldowns unchanged. Traits, mastery and talents remain incomplete. |
+| [201 · Solar Hammer](profiles/hammer201) | Chain six flares with Q. Stand on a sunspot to offset the health cost of V, then press F and hold fire to throw hammers. | Uses the working `relic210` hammer mesh and borrowed animations. The original character is unconfirmed. |
 | [303 · Jaren’s Golden Gun](profiles/gold303) | Q to dodge and reload, V for scout bees, then F and hold fire. Dodge during the Super to add a round and extend the timer. | This profile follows the older Golden Gun descriptions and runs separately from the current Jaren kit. |
 | [107 · Osiris’s Eye of Horus](profiles/horus107) | Press F, jump and press Q to hover. Shoot to build Solar energy, then use V for a ring of fire. | 107 refers to the old relic entry. This kit and the [phoenix kit](#osiris-on-the-practice-range) share role ID h113. Keep their saves separate. |
 
@@ -165,6 +166,7 @@ python -I -B prepare.py h314 ../lk-base/server ../lk-tests/local/h314/skill_loop
 python -I -B prepare.py h113 ../lk-base/server ../lk-tests/local/h113/skill_loop
 python -I -B prepare.py h111 ../lk-base/server ../lk-tests/local/h111/skill_loop
 python -I -B prepare.py tdb114 ../lk-base/server ../lk-tests/local/tdb114/native
+python -I -B prepare.py hammer201 ../lk-base/server ../lk-tests/local/hammer201/skill_loop
 python -I -B prepare.py gold303 ../lk-base/server ../lk-tests/local/gold303/skill_loop
 python -I -B prepare.py horus107 ../lk-base/server ../lk-tests/local/horus107/skill_loop
 python -I -B prepare.py shield207 ../lk-base/server ../lk-tests/local/shield207/skill_loop
@@ -173,7 +175,7 @@ python -I -B prepare.py trick302 ../lk-base/server ../lk-tests/local/trick302/sk
 
 `prepare.py` checks the upstream source, copies Python files, applies **one** profile’s patch and refuses to overwrite an existing output. The h111 and h113 profiles each retain h114 in their test roster. The h110, h209, h314 and h315 profiles each add only their own character to the normal roster filter. All seven original profiles change that filter. Do not stack the patches or apply them to your normal save installation.
 
-The five new profiles (`axe203`, `shield207`, `trick302`, `gold303` and `horus107`) ship as source only. Each requires your own matching CN data and a separate test save. They use existing character entries and have no independent native progression. See each profile’s README for its requirements.
+The six additional profiles (`hammer201`, `axe203`, `shield207`, `trick302`, `gold303` and `horus107`) ship as source only. Each requires your own matching CN data and a separate test save. They use existing character entries and have no independent native progression. See each profile’s README for its requirements.
 
 ## What's needed for integration
 
@@ -188,7 +190,7 @@ This repository ships source and an AI-generated portrait for V12. **No APK, cli
 
 ## Verification and credits
 
-The seven original profiles passed patch and roster checks against the pinned base. The revised h113 profile passed 50 integration tests with local data, including English, Chinese and hidden prompts. Previous runs passed 70 H315, 39 H110, 34 Sima Mir, 24 Sjur Eido and 21 Antonio integration tests. These checks exercise the local implementation. The former live server behavior remains unverified. The Windows panel was compiled separately.
+All 13 profiles passed patch and roster checks against the pinned base. Solar Hammer passed 12 combat simulations with local CN data. The revised h113 profile passed 50 integration tests with local data, including English, Chinese and hidden prompts. Previous runs passed 70 H315, 39 H110, 34 Sima Mir, 24 Sjur Eido and 21 Antonio integration tests. These checks exercise the local implementation. The former live server behavior remains unverified. The Windows panel was compiled separately.
 
 Contributions that isolate a reproducible behavior are welcome. Please include the profile, revision, input sequence and expected vs observed behavior. Keep client data, personal saves and raw logs out of issues and pull requests.
 
