@@ -1,8 +1,42 @@
 # Lightkeeper CN Character Lab
 
-[中文说明](README.zh-CN.md) · [Project Lightkeeper](https://github.com/KIexster/Project-Lightkeeper) · [Upstream revision](https://github.com/KIexster/Project-Lightkeeper/commit/89713ed4c9ac79c00bde8b266a0b4f3935de156f)
+[中文说明](README.zh-CN.md) · [Project Lightkeeper](https://github.com/KIexster/Project-Lightkeeper) · [Server revision for the seven profiles](https://github.com/KIexster/Project-Lightkeeper/commit/89713ed4c9ac79c00bde8b266a0b4f3935de156f)
 
-This repository contains **seven separate test profiles** for the Chinese client. Thanks to the Project Lightkeeper contributors for making these experiments possible.
+This lab documents character experiments for the Chinese client of *Destiny: Rising*. Thanks to the Project Lightkeeper contributors for making these experiments possible.
+
+| Project | Where to start |
+| --- | --- |
+| **[Osiris model and roster](integrations/osiris)** | [Overview](#osiris-model-and-roster) · [Preview the idle](profiles/h113/preview) · [Switch characters](profiles/h113/roster) · [PC renderer](profiles/h113/lightkeeper) |
+| **[Released character mechanics](#released-character-mechanics)** | [Tariq · h311](mechanics/tarik/README.md) covers passive energy gain and weapon mastery. |
+| **[Unreleased character kits](#unreleased-character-kits)** | Explore six experimental kits and one native roster test. [Check and prepare the seven profiles](#check-the-code). |
+
+## Osiris model and roster
+
+[Integration guide and version checklist](integrations/osiris) · [Skill kit and controls](#osiris-on-the-practice-range)
+
+In **Characters → Overview**, click the star beside Tan-2's name to switch to Osiris. Click it again to switch back without restarting. The [shared-card variant](profiles/h113/roster) keeps separate weapons, artifact slots, relic levels and ascension data for the two characters. To test the switch, try [Osiris's Q → Q combo](#osiris-on-the-practice-range) on the range.
+
+The public build uses **one native card** with Tan-2's name and portrait. Equipment changes and shared-card upgrades are disabled to prevent spending materials on the wrong character. The private V12 interface and progression features are outside this release.
+
+The [idle and shader source](profiles/h113/presentation) covers the palm crystal dissolving into 144 fragments, the collar correction and feather motion. The [render adapter](profiles/h113/render) supports a standalone preview and Vulkan. The server profile alone displays the existing client model.
+
+### Reproduce the Osiris model
+
+**[Start with the standalone viewer](profiles/h113/preview)** to check the 12-second idle, palm crystal, feather motion and Solar material. Download [Virtue3d's original #2 package on VRCMods](https://vrcmods.com/item?id=8464) and the [KinemIQ GLB motion pack](https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0). The builder checks both files and generates the meshes, textures and motion locally. The avatar page credits Bungie. The two CC0 animation tracks are from Quaternius and KinemIQ.
+
+To use the model in the CN practice range, follow these steps in order.
+
+1. Finish the viewer build and keep the output folder. [Model conversion details](profiles/h113/model_build) explain the optional reference pose.
+2. Use the [shared-card installer](profiles/h113/roster) in a **fresh test profile**. For Osiris alone, the [standard h113 setup](#check-the-code) also works. Both require [your own CN runtime and matching tables](#whats-needed-for-integration).
+3. Build the [experimental PC renderer](profiles/h113/lightkeeper) and install it in that profile. The graphics and server checkouts use **different pinned revisions**. Run `python -I -B run.py --range113 --graphics113` in the prepared directory. Omit `--graphics113` to keep the original renderer.
+
+## Released character mechanics
+
+[**Tariq · h311**](mechanics/tarik/README.md) restores passive energy gain and weapon mastery using measurements from the live CN practice range. The guide covers how hits on multiple targets and additional mastery hits contribute to the meter. This work has its own checks and sits outside the seven test profiles.
+
+## Unreleased character kits
+
+Six profiles explore ability kits. The seventh, TDB114, tests an existing roster entry. Each uses its own session. The server rules are local interpretations, and roster switching, progression and some skill interactions remain incomplete.
 
 | Profile | Where to start | What still needs work |
 | --- | --- | --- |
@@ -14,21 +48,7 @@ This repository contains **seven separate test profiles** for the Chinese client
 | [Antonio · h111](profiles/h111) | [Energy, construct, recall, invasion and detonation](profiles/h111/server/antonio.py) | Separate session. Energy changes, stack behavior and damage are experimental. A proxy represents the construct. |
 | [TDB114 · h114](profiles/tdb114) | [Roster filter](profiles/tdb114/integration.patch) and [test entry point](profiles/tdb114/run.py) | The existing client entry can appear. Switching away can leave it unselectable. This profile adds no replacement ability logic. |
 
-Each profile has its own test session. Roster switching, progression and parts of the skill interactions are still incomplete. The server rules are local interpretations.
-
-## Reproduce the Osiris model
-
-**[Start with the standalone viewer](profiles/h113/preview)** to check the 12-second idle, palm crystal, feather motion and Solar material. Download [Virtue3d's original #2 package on VRCMods](https://vrcmods.com/item?id=8464) and the [KinemIQ GLB motion pack](https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0). The builder checks both files and generates the meshes, textures and motion locally. The avatar page credits Bungie. The two CC0 animation tracks are from Quaternius and KinemIQ.
-
-To use it in the CN practice range, follow these steps in order.
-
-1. Finish the viewer build and keep the output folder. [Model conversion details](profiles/h113/model_build) explain the optional reference pose.
-2. Use the [shared-card installer](profiles/h113/roster) in a **fresh test profile** if you want the star next to Tan-2's name to switch between Tan-2 and Osiris. For Osiris alone, the original h113 installer below also works. Both require [your own CN runtime and matching tables](#whats-needed-for-integration).
-3. Build the [optional PC renderer](profiles/h113/lightkeeper) and install it in that profile. The graphics and server checkouts use **different pinned revisions**. Run `python -I -B run.py --range113 --graphics113` in the prepared directory. Omit `--graphics113` to keep the original renderer.
-
-The shared slot still has Tan-2's native name and portrait. It keeps the loadouts separate and blocks equipment changes and shared-card upgrades. The private V12 overlays and progression features are outside this build. Treat the graphics integration as experimental.
-
-## Osiris on the practice range
+### Osiris on the practice range
 
 The h113 profile now shows **English combat prompts by default**. In a prepared h113 directory run `python -I -B run.py --range113`. Add `--tips zh` for Chinese or `--tips off` to hide skill prompts while keeping damage numbers. `--quiet-tips` also turns them off. The setting covers this profile's messages. The CN client's menus, quest tracker, voice subtitles and optional relic panel keep their own language.
 
@@ -46,9 +66,7 @@ Press the second key within ten seconds. Each completed branch costs 40 Solar en
 
 The phoenix carries a summon source. Hosts can implement `session.osiris_summon_bonus(source, target)` to return a fractional bonus such as `0.25` for 25%. The default bonus is zero. The private build's artifact system is separate.
 
-The [idle and shader source](profiles/h113/presentation) covers the palm crystal, its 144 fragments, the collar correction and the feather motion. The [render adapter](profiles/h113/render) supports a standalone preview and a Vulkan host. The server profile alone uses the character model from your client.
-
-## H315 on the practice range
+### H315 on the practice range
 
 The CN client labels this Wolf variant `[315]TBD315`. It has its own relic (315) and Super transformation (21). On the PC layout, try **three sidearm hits → Q → three more hits → aim and release V → F → hold fire**.
 
@@ -60,7 +78,7 @@ The CN client labels this Wolf variant `[315]TBD315`. It has its own relic (315)
 
 Stack triggers, targeting, timing and damage are local estimates. This profile leaves H308's awakening and cooldowns unchanged.
 
-## H110 on the practice range
+### H110 on the practice range
 
 The CN client lists the character as `[110]TBD`. **Crystal** is the relic name. This test uses Estela's model. Try **Q → F → hold and release fire**, then test **V → repeated bow hits** separately. The English skill descriptions below are working translations.
 
@@ -72,7 +90,7 @@ In a CN field test, one Q froze four enemies and the next beam took down five mi
 
 The showcase uses a separate range with three lower-health targets and the quest tracker hidden. The public practice profile keeps two high-health targets for repeated tests.
 
-## Sima Mir on the practice range
+### Sima Mir on the practice range
 
 Try **V → Q → fire → Q**, then **F**. Press **T** to switch camera views on the PC layout.
 
@@ -85,7 +103,7 @@ In one CN range test, a three-shard detonation dealt 413 damage. In the field, s
 
 The Sima showcase uses a separate three-target range with the quest tracker hidden. The public profile keeps two targets.
 
-## Sjur Eido on the practice range
+### Sjur Eido on the practice range
 
 Try **Q → normal bow shot → V → V → F → fire**. Keep the same target for Q and the normal shot.
 
@@ -99,7 +117,7 @@ Use **T** to switch to third person on the PC layout. The showcase was recorded 
 
 ## Check the code
 
-You can run fifteen synthetic checks with Python alone. I used Python 3.14. No client or account is needed.
+For the experimental kits, you can run fifteen synthetic checks with Python alone. I used Python 3.14. No client or account is needed.
 
 ```sh
 python -I -B check.py

@@ -1,0 +1,216 @@
+--- a/server/abilities.py
++++ b/server/abilities.py
+@@ -11,6 +11,8 @@
+ - SkillLiteTransformData: the Supers that last a while: how long, and the attack that the fire button has in them."""
+ import functools
+ import time
++
++import cn_tarik
+ 
+ import combat
+ import mutated
+@@ -94,6 +96,8 @@
+     for skill in first:  # Tan-2 has three for one button, and which one it is depends on her passive skill
+         if buttons.get(skill, 0) < 0:
+             buttons[skill] = next(b for b in ABILITY_BUTTONS if b not in buttons.values())
++    if role == cn_tarik.ROLE and info(cn_tarik.PASSIVE).get("FireType") == cn_tarik.SLOT:
++        buttons[cn_tarik.PASSIVE] = 0
+     return buttons or {prologue.MELEE_SKILL: info(prologue.MELEE_SKILL).get("buttonEnum", 0)}
+ 
+ 
+@@ -123,9 +127,13 @@
+         """The skills for the login."""
+         self.own = of(role)
+         self.known = self.session.talents.quicken(prologue.skills([*shots(weapon), *self.own], buttons=self.own))
++        if role == cn_tarik.ROLE:
++            cn_tarik.loadout(self, self.known)
+         return self.known
+ 
+     def become(self, role, weapon):
++        if cn_tarik.PASSIVE in self.own:
++            cn_tarik.reset(self.session.feats)
+         self.own = of(role)
+         self.charged.clear()
+         self.hold(weapon)
+@@ -133,6 +141,8 @@
+     def hold(self, weapon):
+         """The player has this weapon in his hands: its skills and those of the character are the ones he has now."""
+         new = self.session.talents.quicken(prologue.skills([*shots(weapon), *self.own], buttons=self.own))
++        if cn_tarik.PASSIVE in self.own:
++            cn_tarik.loadout(self, new)
+         maps = [(name, new.get(name, {}), self.known.get(name, {})) for name in ("SkillLite_skillData", "Slot_slotData")]
+         for name, now, before in maps:
+             for key in before:
+@@ -172,6 +182,8 @@
+             return 0.0
+         if spell is None:
+             return 1.0
++        if self.session.characters.role == cn_tarik.ROLE and cn_tarik.contact(self, effect, enemy, hit):
++            return 0.0
+         if skill.get("clsName") == "SkillSword":
+             return self.blow if skill["FireType"] == HEAVY else 1.0
+         cost = self.number(HURTS.get(spell)) or prologue.FIST_DAMAGE
+@@ -184,7 +196,11 @@
+         stronger = self.session.combat.skilled(self.place(self.skills.get(effect)))
+         stronger *= self.session.traits.skill(enemy, self.skills.get(effect), spell)
+         if spell in HURTS:
+-            self.session.damage(enemy, hit, cost * stronger, how=self.skills.get(effect))
++            if self.session.characters.role == cn_tarik.ROLE:
++                sid = self.skills.get(effect)
++                self.session.damage(enemy, hit, cost * stronger, how=sid, tariq=dict(skill_id=sid, spell=spell))
++            else:
++                self.session.damage(enemy, hit, cost * stronger, how=self.skills.get(effect))
+         self.session.traits.landed(enemy, self.skills.get(effect), cost * (spell in HURTS))
+         if spell in AGAIN and self.session.monsters.get(enemy, 0) <= 0:
+             self.charge(info(AGAIN[spell]), info(AGAIN[spell])["maxEnergy"])
+@@ -238,6 +254,10 @@
+ 
+     def cast(self, skill, effect):
+         """The player uses a skill."""
++        if self.session.characters.role == cn_tarik.ROLE:
++            if skill == cn_tarik.PASSIVE:
++                return
++            cn_tarik.cast(self.session.feats, skill, self.place(skill))
+         conf = info(skill)
+         if not self.form and self.place(skill) == "superAbility":
+             self.session.bounties.super = 0
+--- a/server/feats.py
++++ b/server/feats.py
+@@ -8,6 +8,8 @@
+ import collections
+ import math
+ import time
++
++import cn_tarik
+ 
+ import abilities
+ import artifacts
+@@ -37,8 +39,14 @@
+         self.counted = True  # whether they counted when his health and shield were worked out
+         self.reset()
+ 
++    @staticmethod
++    def now():
++        return time.monotonic()
++
+     def reset(self):
+         """He comes to another place."""
++        cn_tarik.reset(self)
++        self.passive = {}
+         self.place, self.moved = None, NEVER  # where he was, and when he has moved last
+         self.until = {}  # skill -> until when it holds
+         self.again = {}  # skill -> not before
+@@ -161,11 +169,14 @@
+                     self.healing.append([now + STEP, now + self.number(skill, "duration"), self.number(skill, "ratio_2")])
+ 
+     def died(self):
++        cn_tarik.reset(self)
+         self.until.clear()
+         self.healing.clear()
+ 
+     def tick(self, now):
+         """Ten times a second."""
++        if self.session.characters.role == cn_tarik.ROLE:
++            cn_tarik.tick(self, now)
+         if self.usable != self.counted:
+             self.refit()
+         position = self.session.position
+--- a/server/prologue.py
++++ b/server/prologue.py
+@@ -14,6 +14,8 @@
+ import os
+ import random
+ import time
++
++import cn_tarik
+ 
+ import abilities
+ import combat
+@@ -1213,6 +1215,10 @@
+             activeStateKeys=active, activeStateParams=data, suspendStateKeys=waiting, suspendStateParams={},
+             subActiveStateKeys=[], subActiveStateParams={}, subSuspendStateKeys=[], subSuspendStateParams={}), eid=who)
+ 
++    def cs_TargetProxy__BulletImpactInAreaWithWeaponInfo(self, eid, position, bullet, weapon, *rest):
++        if eid == self.avatar_id and self.characters.role == cn_tarik.ROLE:
++            cn_tarik.note_impact(self, position, bullet, weapon)
++
+     def cs_SkillLite__HandleTotalSkillLiteEventFromRPC(self, eid, events, *rest):
+         """What the player's skills did (SkillLiteComponent.rpcCache): [[owner, command, data], [command, data]...].
+         A bullet that lands is CMD_HIT with the list of what it hit; the sword and the fist name nobody (strike).
+@@ -1233,6 +1239,8 @@
+                 self.abilities.cast(data.get(KEY_SKILL), data.get(KEY_ID))
+             if command == CMD_EFFECT:
+                 self.abilities.spell(data)
++            if self.characters.role == cn_tarik.ROLE:
++                cn_tarik.event(self, command, data)
+             if self.beginner and command == CMD_START and data.get(KEY_SKILL) == MELEE_SKILL and self.position:
+                 self.strike(self.position, (0.0, 0.0, 0.0), 0.0, FIST_REACH, FIST_DAMAGE, 1)
+             if self.beginner and command == CMD_EFFECT and KEY_FROM in data and KEY_DIRECTION in data:  # the flames of the sword
+@@ -1248,6 +1256,8 @@
+                     self.explain(RELOAD)
+             if command == CMD_HIT:
+                 grenade = data.get(KEY_ID) in self.grenades and data.get(KEY_BLAST) != 1
++                if self.characters.role == cn_tarik.ROLE:
++                    self.feats.volley = data.get(KEY_ID, self.shot)
+                 self.traits.many = len({hit[KEY_TARGET_ID] for hit in hits_in(data)})
+                 self.perks.many = max(self.perks.many, self.traits.many)
+                 for hit in hits_in(data):
+@@ -1266,6 +1276,8 @@
+                         share = self.abilities.hit(data.get(KEY_ID), monster, hit)
+                         if share:
+                             self.shoot(monster, hit, grenade, share)
++                if self.characters.role == cn_tarik.ROLE and data.get(KEY_ID) not in self.abilities.spells:
++                    cn_tarik.impact(self, data.get(KEY_ID), data)
+ 
+     def crack(self, hit, grenade):
+         """What a hit of the weapon costs a thing that is as hard as an enemy."""
+@@ -1281,7 +1293,12 @@
+             away = math.dist(self.position, hit.get(KEY_HIT_POS) or enemy.pos)
+             amount *= self.perks.stronger(monster, enemy, weak, grenade, away) * self.feats.gun(weak, grenade, away)
+             amount *= self.traits.gun(monster, weapon)
+-            self.damage(monster, hit, amount, weak, how=weapon)
++            if self.characters.role == cn_tarik.ROLE:
++                ctx = dict(gun=True, shot=self.feats.volley)
++                self.damage(monster, hit, amount, weak, how=weapon, tariq=ctx)
++                cn_tarik.standalone_impact(self, hit, grenade)
++            else:
++                self.damage(monster, hit, amount, weak, how=weapon)
+             self.perks.struck(monster, enemy, weak, grenade, away, amount)
+             self.traits.struck(monster, combat.weapon(weapon)[1].get("maxExplosiveDamageMonster" if grenade else "maxHitDamageMonster", 0.0) * share)
+ 
+@@ -1303,7 +1320,7 @@
+         return (monster in self.fight[1:] and self.monsters.get(self.fight[0], 0) > 0 and
+                 "guard" in self.story[self.step])
+ 
+-    def damage(self, monster, hit, amount, weak=False, how=None, tower_element=None):
++    def damage(self, monster, hit, amount, weak=False, how=None, tower_element=None, *, tariq=None):
+         """how: the id of the weapon, or the number of the skill."""
+         monster = self.parts.get(monster, (monster,))[0]
+         hp, enemy = self.monsters.get(monster, 0), self.enemies.find(monster)
+@@ -1311,6 +1328,8 @@
+             return
+         self.way = math.inf, 0.0, self.way[2]
+         shown, whole = {}, amount
++        if tariq is not None:
++            amount *= cn_tarik.factor(self.feats, tariq)
+         if enemy:
+             amount *= self.nine.gifts.stronger(monster, enemy, weak, how)
+             amount = self.prey.taken(monster, enemy, amount, weak, how)
+@@ -1332,6 +1351,8 @@
+                     self.season.happened("KillMonster")
+                     self.triumphs.killed(enemy, weak)
+         hp = self.monsters[monster] = self.acts.hurt(monster, max(0.0, hp - amount))
++        if tariq is not None and enemy:
++            cn_tarik.dealt(self.feats, monster, tariq, whole)
+         self.set_props(monster, {"hp": hp})
+         info = {KEY_HIT_POS: hit.get(KEY_HIT_POS), KEY_HIT_WEAK: weak, KEY_HIT_RATIO: 1.0, KEY_SOURCE_TYPE: 1,
+                 KEY_ELEMENT_TYPE: 0, KEY_IS_KILLED: hp <= 0}
+@@ -1354,6 +1375,8 @@
+                 self.perks.killed(monster, enemy, weak, how)
+                 self.feats.killed(enemy, how)
+                 self.traits.killed(monster, how)
++                if self.characters.role == cn_tarik.ROLE:
++                    cn_tarik.killed(self.feats, monster)
+                 self.emanare.killed()
+                 self.prey.killed(enemy, weak, how)
+                 self.legacy.killed(enemy)

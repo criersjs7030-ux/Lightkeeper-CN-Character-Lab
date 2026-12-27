@@ -61,6 +61,14 @@
 !/profiles/h209/server/sima.py
 !/profiles/h314/server/sjur.py
 !/profiles/h315/server/wolf315.py
+!/integrations/osiris/README.md
+!/mechanics/tarik/README.md
+!/mechanics/tarik/README.zh-CN.md
+!/mechanics/tarik/integration.patch
+!/mechanics/tarik/prepare.py
+!/mechanics/tarik/test_server.py
+!/mechanics/tarik/server/cn_tarik.py
+!/mechanics/tarik/server/cn_tarik_mastery.py
 **/runtime/
 **/restore/
 **/dump/
