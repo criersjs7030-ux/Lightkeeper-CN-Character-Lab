@@ -1,0 +1,240 @@
+diff --git a/server/abilities.py b/server/abilities.py
+--- a/server/abilities.py
++++ b/server/abilities.py
+@@ -14,6 +14,7 @@
+ 
+ import combat
+ import prologue
++from horus import AirKit, PASSIVE, INITIAL, KEYS
+ 
+ KEY_ID, KEY_PARENT, KEY_SPELL = 1, 3, 11  # USkillLiteContextKey.LogicContextKeyCode
+ SUPER_ENERGY, SUPER_SHOOT = 10, 60  # UConst.FireTypeEnum.TRANSFORM_POWER and SUPER_POWER_SHOOT: what the buttons of the Super
+@@ -92,6 +93,9 @@
+     for skill in first:  # Tan-2 has three for one button, and which one it is depends on her passive skill
+         if buttons.get(skill, 0) < 0:
+             buttons[skill] = next(b for b in ABILITY_BUTTONS if b not in buttons.values())
++    if role == 'h113':
++        buttons={k:v for k,v in buttons.items() if k==120001}
++        buttons.update(KEYS)
+     return buttons or {prologue.MELEE_SKILL: info(prologue.MELEE_SKILL).get("buttonEnum", 0)}
+ 
+ 
+@@ -106,6 +110,7 @@
+     """Those of a session's player."""
+     def __init__(self, session):
+         self.session = session
++        self.horus = AirKit(session)
+         self.own, self.known = {}, {}  # the skills of the character, and those that the client has got from us
+         self.spells, self.skills = {}, {}  # the number of an effect -> its spell, and the skill it comes from
+         self.swung, self.blow = 0.0, 1.0  # the last heavy blow with a sword, and how much of a light one it was
+@@ -118,17 +123,22 @@
+ 
+     def first(self, role, weapon):
+         """The skills for the login."""
++        self.horus.reset()
+         self.own = of(role)
+         self.known = prologue.skills([*shots(weapon), *self.own], buttons=self.own)
++        if role=='h113': self.horus.loadout(self.known)
+         return self.known
+ 
+     def become(self, role, weapon):
++        self.horus.reset()
+         self.own = of(role)
+         self.hold(weapon)
+ 
+     def hold(self, weapon):
+         """The player has this weapon in his hands: its skills and those of the character are the ones he has now."""
+         new = prologue.skills([*shots(weapon), *self.own], buttons=self.own)
++        if PASSIVE in self.own and self.session.characters.role == 'h113':
++            self.horus.loadout(new)
+         maps = [(name, new.get(name, {}), self.known.get(name, {})) for name in ("SkillLite_skillData", "Slot_slotData")]
+         for name, now, before in maps:
+             for key in before:
+@@ -214,6 +224,8 @@
+         if conf.get("clsName") == "SkillSword" and conf["FireType"] == HEAVY:
+             self.swing()
+         self.session.combat.heal(self.number(HEALS.get(skill)))
++        if self.session.characters.role == 'h113' and skill in KEYS:
++            return
+         if form(skill) and not self.form:
+             self.enter(form(skill))
+ 
+@@ -247,6 +259,7 @@
+ 
+     def tick(self, now):
+         """Ten times a second."""
++        self.horus.tick(now)
+         for enemy, (until, again, cost, skill) in list(self.fires.items()):
+             if self.session.monsters.get(enemy, 0) <= 0:  # the client puts out the fires of the dead
+                 del self.fires[enemy]
+diff --git a/server/characters.py b/server/characters.py
+--- a/server/characters.py
++++ b/server/characters.py
+@@ -16,7 +16,7 @@
+ @functools.lru_cache(None)
+ def everybody():
+     """The characters of the game: role -> RoleData. (The others are for a trial or a mission, or were never finished.)"""
+-    return {role: data for role, data in combat.table("RoleData").items() if role[0] == "h" and data.get("isFormal")} or {WOLF: {}}
++    return {role: data for role, data in combat.table("RoleData").items() if role == "h113" or (role[0] == "h" and data.get("isFormal"))} or {WOLF: {}}
+ 
+ 
+ def relic(role):
+diff --git a/server/combat.py b/server/combat.py
+--- a/server/combat.py
++++ b/server/combat.py
+@@ -447,13 +447,15 @@
+             # back to the last checkpoint of the mission, or to where no enemy saw him
+             self.die(enemy and (enemy, skill), self.session.back or (self.session.enemies.safe, self.session.yaw))
+ 
+-    def strength(self, mine, explosion, prefab_id, hit, share=1.0):
++    def strength(self, mine, explosion, prefab_id, hit, share=1.0, force_weak=False):
+         """What a hit of the player's weapon costs an enemy, and whether it was a precise one. mine: the weapon's record; share: of a
+         blow with a sword."""
+         _, bullet = weapon(mine["weaponID"])
+         kind = artifacts.POWER if self.session.slot == "energy" else artifacts.PRIMARY
+         part, away = hit.get(KEY_HIT_PART), math.dist(self.session.position, hit.get(KEY_HIT_POS) or self.session.position)
+-        weak = not explosion and any(part == name or part in spot["activeBoneList"] for name, spot in weak_spots(prefab_id).items() if spot["isWeak"])
++        weak = not explosion and (force_weak or any(
++            part == name or part in spot["activeBoneList"]
++            for name, spot in weak_spots(prefab_id).items() if spot["isWeak"]))
+         grown = (better(mine) * share * self.force(table("WeaponData").get(mine["weaponID"], {}).get("elementType"), kind)
+                  * (1 + self.session.weaponry.extra(mine, prefab_id, away, weak, explosion)))
+         if explosion:
+diff --git a/server/enemies.py b/server/enemies.py
+--- a/server/enemies.py
++++ b/server/enemies.py
+@@ -169,17 +169,24 @@
+     """The enemies that a session's player can meet."""
+     def __init__(self, session):
+         self.session, self.groups = session, []
++        self.practice107 = False
+         self.ground, self.trail = ground.Ground(), collections.deque(maxlen=int(LAG / STEP))  # where the player was a moment ago
+         self.safe = None  # where no enemy saw the player the last time
+         self.since, self.scripts, self.shown = 0.0, [], {}  # DRGATE_LEVELS: what is still to load; who shows his blows, until when
+ 
+     def leave(self):
+         """The player travels. The client drops the enemies by itself."""
++        self.practice107 = False
+         self.groups, self.shown, self.ground = [], {}, ground.Ground()
+         self.trail.clear()
+ 
+     def arrive(self):
+         self.since, self.safe = time.monotonic(), self.session.position
++        self.practice107 = (os.environ.get("DRGATE_HORUS_RANGE") == "1" and
++                            self.session.characters.role == "h113" and self.session.spaceno == 100201)
++        if self.practice107:
++            self.groups.clear()
++            return
+         self.groups += level_groups(self.session.spaceno) if combat.table("BasePrefab/MonsterPrefab") else []
+         if os.environ.get("DRGATE_LEVELS") == "1":
+             armed, scripts = self.session.strikes.needs()
+@@ -351,6 +358,15 @@
+         """Ten times a second."""
+         player, now, moved = self.session.position, time.monotonic(), []
+         if player is None:
++            return
++        if self.practice107:
++            # Only the practice launcher uses stationary PvE targets. Both still
++            # need native collision reports and use the ordinary combat HP path.
++            if self.session.arrived and not self.groups and now - self.since > 1.2:
++                x,y,z = player
++                for dx,dz in ((-.27,4.15),(3.45,5.35)):
++                    self.add("Common_Fallen_Captain_Rifle_Head", [x+dx, y, z+dz], 180., 50000.)
++                self.session.log("h113 practice two stationary targets hp=50000")
+             return
+         if not self.session.arrived:
+             self.lose(now)
+@@ -507,7 +523,8 @@
+ 
+     def advance(self, enemy, alert):
+         """One step on its way; returns the PositionInfo."""
+-        left, speed = enemy.speed * STEP, enemy.speed
++        speed = enemy.speed * self.session.abilities.horus.move_factor(enemy.eid)
++        left = speed * STEP
+         while enemy.way and left > 0:
+             to = enemy.way[0]
+             away, enemy.yaw = math.dist(enemy.pos, to), direction(enemy.pos, to)
+diff --git a/server/prologue.py b/server/prologue.py
+--- a/server/prologue.py
++++ b/server/prologue.py
+@@ -217,7 +217,10 @@
+         # what the button gets back every second; the client adds it by itself. Without it there is only one double jump
+         rate = full / ({FLAMES_SKILL: FLAMES_COOLDOWN, JUMP_SKILL: JUMP_COOLDOWN}.get(skill) or abilities.number(conf.get("cd")) or math.inf)
+         data[skill] = {"skillID": skill, "enable": True, "button": buttons.get(skill, conf.get("buttonEnum", 0)), "servercid": 0, "cid": 0, "args": {}}
+-        slots[kind] = {"fireType": kind, "skillID": skill if learnt else 0, "curEnergy": full, "maxEnergy": full,
++        initial = full
++        if skill == abilities.PASSIVE and kind == 90:
++            initial, rate = abilities.INITIAL, 0.
++        slots[kind] = {"fireType": kind, "skillID": skill if learnt else 0, "curEnergy": initial, "maxEnergy": full,
+                        "useEnergy": float(conf.get("useEnergy", 0)), "rateData": {"base": {"rate": rate, "endTime": -1.0}}, "refreshTime": 0.0,
+                        "disable": False, "forbid": False, "stopRecover": False}
+     return {"SkillLite_skillData": data, "Slot_slotData": slots, "Role_showJump": True, "doubleJumpEnable": True} if data else {}
+@@ -288,6 +291,7 @@
+ 
+     def begin_mission(self, dungeon):
+         """The player is on the way to another place. dungeon: DungeonData key, None in the open world."""
++        self.abilities.horus.reset()
+         before, self.mission, self.step = self.mission, dungeon if story_of(dungeon) else None, -1
+         if self.mission or before and not dungeon:  # else the client goes on showing the quest, not the objectives of the mission
+             self.set_props(self.avatar_id, {"Dungeon_dgNo": self.mission or 0})
+@@ -558,6 +562,8 @@
+ 
+     def touch_ground(self):
+         """The client says that he has taken off, or landed (Behavior.OnLandedChanged). If he stands still then, it says nothing more."""
++        if self.landed and self.characters.role == 'h113':
++            self.abilities.horus.landing()
+         self.air = time.monotonic()
+         asyncio.get_running_loop().call_later(FIRM + 0.1, self.feel_ground)
+ 
+@@ -763,10 +769,20 @@
+                 continue
+             if command == CMD_START and data.get(KEY_SKILL) == FLAMES_SKILL:
+                 self.unfreeze()
++            horus = self.abilities.horus if not self.beginner and self.characters.role == 'h113' else None
++            if command == CMD_START and horus:
++                skill = data.get(KEY_SKILL)
++                action = horus.resolve(skill, data.get(KEY_ID))
++                if action is None and skill is not None:
++                    continue
++                if skill != action:
++                    data = {**data, KEY_SKILL: action}
+             if command == CMD_START and data.get(KEY_SKILL) != JUMP_SKILL:
+                 self.abilities.cast(data.get(KEY_SKILL), data.get(KEY_ID))
+             if command == CMD_EFFECT:
+                 self.abilities.spell(data)
++            if horus:
++                horus.event(command, data)
+             if self.beginner and command == CMD_START and data.get(KEY_SKILL) == MELEE_SKILL and self.position:
+                 self.strike(self.position, (0.0, 0.0, 0.0), 0.0, FIST_REACH, FIST_DAMAGE, 1)
+             if self.beginner and command == CMD_EFFECT and KEY_FROM in data and KEY_DIRECTION in data:  # the flames of the sword
+@@ -785,15 +801,26 @@
+                         if data.get(KEY_ID) not in self.abilities.spells:
+                             self.shoot(monster, hit, grenade)
+                     else:
++                        if horus and horus.hit(data.get(KEY_ID), monster, hit):
++                            continue
+                         share = self.abilities.hit(data.get(KEY_ID), monster, hit)
+                         if share:
+-                            self.shoot(monster, hit, grenade, share)
+-
+-    def shoot(self, monster, hit, grenade, share=1.0):
++                            trigger = horus and not grenade and horus.gun_hit(data.get(KEY_ID), monster)
++                            before = self.monsters.get(monster, 0)
++                            marked = bool(trigger and horus.weak_contact(monster, hit))
++                            precise = self.shoot(monster, hit, grenade, share, marked)
++                            if trigger and before > self.monsters.get(monster, 0):
++                                horus.weapon_hit(monster, hit, marked, precise)
++
++    def shoot(self, monster, hit, grenade, share=1.0, marked=False):
+         if self.slot in self.ammo and (enemy := self.enemies.find(monster)):
+             uid, weapon, *_ = self.ammo[self.slot]
+             mine = self.weapons.get(uid, {"weaponID": weapon})
+-            self.damage(monster, hit, *self.combat.strength(mine, grenade, enemy.prefab_id, hit, share), how=weapon)
++            amount, weak = self.combat.strength(mine, grenade, enemy.prefab_id, hit, share, marked)
++            if not grenade and not self.beginner and self.characters.role == 'h113':
++                amount *= self.abilities.horus.rifle_factor(monster, weak)
++            self.damage(monster, hit, amount, weak, how=weapon)
++            return weak
+ 
+     def strike(self, start, direction, length, width, amount, most=None):
+         """A blow the client leaves to the server: it hurts the enemies (the `most` nearest) that are less than

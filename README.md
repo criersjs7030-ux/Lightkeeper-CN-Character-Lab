@@ -1,6 +1,6 @@
 # Lightkeeper CN Character Lab
 
-[中文说明](README.zh-CN.md) · [Project Lightkeeper](https://github.com/KIexster/Project-Lightkeeper) · [Server revision for the seven profiles](https://github.com/KIexster/Project-Lightkeeper/commit/89713ed4c9ac79c00bde8b266a0b4f3935de156f)
+[中文说明](README.zh-CN.md) · [Project Lightkeeper](https://github.com/KIexster/Project-Lightkeeper) · [Server revision for the practice profiles](https://github.com/KIexster/Project-Lightkeeper/commit/89713ed4c9ac79c00bde8b266a0b4f3935de156f)
 
 Character restoration for Destiny: Rising CN, built on Project Lightkeeper. Explore Osiris V12 with a custom model, roster switching and progression, plus unreleased kits and fixes for released characters. Thanks to the Project Lightkeeper contributors for making these experiments possible.
 
@@ -8,7 +8,11 @@ Character restoration for Destiny: Rising CN, built on Project Lightkeeper. Expl
 | --- | --- |
 | **[Osiris model and roster](integrations/osiris)** | [Build V12](integrations/osiris/v12) · [Preview the idle](profiles/h113/preview) · [Combat guide](#osiris-on-the-practice-range) |
 | **[Released character mechanics](#released-character-mechanics)** | [Tariq · h311](mechanics/tarik/README.md) covers passive energy gain and weapon mastery. |
-| **[Unreleased character kits](#unreleased-character-kits)** | Explore six experimental kits and one native roster test. [Check and prepare the seven profiles](#check-the-code). |
+| **[Unreleased character kits](#unreleased-character-kits)** | Explore six experimental kits, including [203 · Flamefront](profiles/axe203), and one native roster test. |
+| **[Legacy kits](#legacy-kits)** | An alternate awakened Wolf, Jaren’s Golden Gun and Osiris’s Eye of Horus. |
+| **[Very early prototypes](#very-early-prototypes)** | Sentinel Shield and Trick Daggers still lack usable sets of dedicated skill icons. |
+
+[Check the code and prepare a profile](#check-the-code) · Choose from 12 independent profiles.
 
 ## Osiris model and roster
 
@@ -31,21 +35,27 @@ To use the model in the CN practice range, follow these steps in order.
 
 ## Released character mechanics
 
-[**Tariq · h311**](mechanics/tarik/README.md) restores passive energy gain and weapon mastery using measurements from the live CN practice range. The guide covers how hits on multiple targets and additional mastery hits contribute to the meter. This work has its own checks and sits outside the seven test profiles.
+[**Tariq · h311**](mechanics/tarik/README.md) restores passive energy gain and weapon mastery using measurements from the live CN practice range. The guide covers how hits on multiple targets and additional mastery hits contribute to the meter. This work has its own checks and sits outside the 12 test profiles.
 
 ## Unreleased character kits
 
-Six profiles explore ability kits. The seventh, TDB114, tests an existing roster entry. Each uses its own session. The server rules are local interpretations, and roster switching, progression and some skill interactions remain incomplete.
+Six profiles in this section explore ability kits. The seventh, TDB114, tests an existing roster entry. Each uses its own session. The server rules are local interpretations, and roster switching, progression and some skill interactions remain incomplete.
 
 | Profile | Where to start | What still needs work |
 | --- | --- | --- |
-| [H315 · Wolf variant](profiles/h315) | [Empowered skills, sword field and Super](profiles/h315/server/wolf315.py), [combat tests](profiles/h315/test_skill_loop.py) | Separate from awakened Wolf (H308). V uses a fallback when the client omits hits. Traits, mastery and talents are incomplete. |
+| [203 · Flamefront](profiles/axe203) | Send a burning wave with Q, leap and detonate with V, then spin the axe with F to reduce incoming bullet damage. | Saladin is a possible match. The player uses Kabr’s model (`a1003`). Saladin appears at the side of the range as a story NPC. |
 | [H110 · Crystal](profiles/h110) | [Decoys, marks and charged beam](profiles/h110/server/crystal.py), [combat tests](profiles/h110/test_skill_loop.py) | Placeholder name and borrowed model. Aggro, team effects and talents remain incomplete. |
 | [Sima Mir · h209](profiles/h209) | [Infestation, ambush, shards and Super](profiles/h209/server/sima.py), [regression tests](profiles/h209/test_skill_loop.py) | Solo test. Shard pickups are simulated. Damage, timing and some triggers are estimates. Mastery upgrades and several traits remain unverified. |
 | [Sjur Eido · h314](profiles/h314) | [Bow marks, armor, mastery and Super](profiles/h314/server/sjur.py), [hit and cooldown tests](profiles/h314/test_skill_loop.py) | Separate session. Damage, energy gains and the mark-to-armor link are estimates. Only the first mastery level has local behavior. |
 | [Osiris · h113](profiles/h113) | [Q/V branches and Super](profiles/h113/server/osiris.py), [effects and precision hits](profiles/h113/server/osiris_effects.py), [client feedback](profiles/h113/server/osiris_native.py) | Separate session. Some targeting, damage, healing, timing and effect choices are estimates. The optional relic panel is a Windows overlay. |
 | [Antonio · h111](profiles/h111) | [Energy, construct, recall, invasion and detonation](profiles/h111/server/antonio.py) | Separate session. Energy changes, stack behavior and damage are experimental. A proxy represents the construct. |
 | [TDB114 · h114](profiles/tdb114) | [Roster filter](profiles/tdb114/integration.patch) and [test entry point](profiles/tdb114/run.py) | The existing client entry can appear. Switching away can leave it unselectable. This profile adds no replacement ability logic. |
+
+### Flamefront on the practice range
+
+Send Q through the nearest target and watch the burn ticks. Leap with V and check the blast damage on the second target. Press F and hold the left mouse button to see how the vortex drains energy. Skill hits grant a temporary shield.
+
+The CN tables list seven dedicated icon keys for 203, covering two abilities, the Super, the passive and three traits. These keys establish that entries exist. The combat HUD still displays icons from the borrowed actions.
 
 ### Osiris on the practice range
 
@@ -64,18 +74,6 @@ Press the second key within ten seconds. Each completed branch costs 40 Solar en
 [Phoenix damage](profiles/h113/server/phoenix_radius.py) now follows projectile contacts. Each target has a separate 0.2 s hit interval. The first damaging hit starts a five-second window. Kills extend it by one second each, up to ten seconds. Base damage per hit ranges from 65 at Q rank 1 to 260 at rank 18. Profiles without rank data use rank 1. A confirmed inward pass can add one projected hit between two and three metres on stationary practice captains. Moving enemies use reported contacts only.
 
 The phoenix carries a summon source. Hosts can implement `session.osiris_summon_bonus(source, target)` to return a fractional bonus such as `0.25` for 25%. The default bonus is zero. The integrated [V12 summon rules](integrations/osiris/v12/server/summons.py) handle the three summon contracts separately from this older kit.
-
-### H315 on the practice range
-
-The CN client labels this Wolf variant `[315]TBD315`. It has its own relic (315) and Super transformation (21). On the PC layout, try **three sidearm hits → Q → three more hits → aim and release V → F → hold fire**.
-
-- Three weapon hits fill the passive. The next Q or V consumes the stacks and grants a temporary shield for four seconds. Q and V have separate 13-second cooldowns.
-- **Q** leaves a field for four seconds. In a two-target CN test, each target took 235 damage followed by four ticks of 42. Empowered Q dealt 352.5 followed by four ticks of 63.
-- **V** splits three slashes, or six when empowered, across nearby targets. The original Z binding did not respond in the CN test, so this profile uses V. The code retains the names `Z` and `EZ`. If a confirmed cast produces no hit report within about 0.32 seconds, the server uses the center reported by the client to select targets.
-- **F** starts a 15-second Super. Hold fire to swing the sword. Both the main and split projectiles dealt damage in the CN test. The crossbow worked again after the Super ended.
-- Weapon hits also build a separate six-stack bonus. At six stacks, the next weapon hit dealt an extra 188 damage in the test.
-
-Stack triggers, targeting, timing and damage are local estimates. This profile leaves H308's awakening and cooldowns unchanged.
 
 ### H110 on the practice range
 
@@ -114,6 +112,37 @@ In a two-target CN test, four Super shots each hit both targets once. The ordina
 
 Use **T** to switch to third person on the PC layout. The showcase was recorded in a separate session with three practice targets and the temporary skill tips hidden. The public profile keeps the two-target range and the tips for testing.
 
+## Legacy kits
+
+Each kit uses its own practice session and save. We group these variants by how they play. The exact development order is still uncertain.
+
+| Profile | What to try | How it relates to the current kit |
+| --- | --- | --- |
+| [H315 · Alternate awakened Wolf](profiles/h315) | [Empowered skills, sword field and Super](profiles/h315/server/wolf315.py) · [Combat tests](profiles/h315/test_skill_loop.py) | Relic 315 leaves H308’s awakening and cooldowns unchanged. Traits, mastery and talents remain incomplete. |
+| [303 · Jaren’s Golden Gun](profiles/gold303) | Q to dodge and reload, V for scout bees, then F and hold fire. Dodge during the Super to add a round and extend the timer. | This profile follows the older Golden Gun descriptions and runs separately from the current Jaren kit. |
+| [107 · Osiris’s Eye of Horus](profiles/horus107) | Press F, jump and press Q to hover. Shoot to build Solar energy, then use V for a ring of fire. | 107 refers to the old relic entry. This kit and the [phoenix kit](#osiris-on-the-practice-range) share role ID h113. Keep their saves separate. |
+
+### H315 on the practice range
+
+The CN client labels this Wolf variant `[315]TBD315`. It has its own relic (315) and Super transformation (21). On the PC layout, try **three sidearm hits → Q → three more hits → aim and release V → F → hold fire**.
+
+- Three weapon hits fill the passive. The next Q or V consumes the stacks and grants a temporary shield for four seconds. Q and V have separate 13-second cooldowns.
+- **Q** leaves a field for four seconds. In a two-target CN test, each target took 235 damage followed by four ticks of 42. Empowered Q dealt 352.5 followed by four ticks of 63.
+- **V** splits three slashes, or six when empowered, across nearby targets. The original Z binding did not respond in the CN test, so this profile uses V. The code retains the names `Z` and `EZ`. If a confirmed cast produces no hit report within about 0.32 seconds, the server uses the center reported by the client to select targets.
+- **F** starts a 15-second Super. Hold fire to swing the sword. Both the main and split projectiles dealt damage in the CN test. The crossbow worked again after the Super ended.
+- Weapon hits also build a separate six-stack bonus. At six stacks, the next weapon hit dealt an extra 188 damage in the test.
+
+Stack triggers, targeting, timing and damage are local estimates. This profile leaves H308's awakening and cooldowns unchanged.
+
+## Very early prototypes
+
+The criterion here is whether a kit has a usable set of dedicated skill icons. We have yet to verify a complete set for either early design on the combat HUD. Borrowed models and actions let us test the interactions. Character identities, original values and full animation sets remain unverified.
+
+| Profile | What to try | Current limits |
+| --- | --- | --- |
+| [207 · Sentinel Shield](profiles/shield207) | Block frontal shots with Q, bash with V, then press F. Use the left mouse button for melee or V for a bouncing shield throw. | This shield design runs separately from the current Solar kit at 207. The solo range cannot verify damage bonuses for allies behind the shield. |
+| [302 · Trick Daggers](profiles/trick302) | Cover both targets with Q, ignite the smoke with a V knife, then press F to see successive hits grow in strength. | Smoke and tracking use experimental rules. The original skill bindings are incomplete. |
+
 ## Check the code
 
 For the experimental kits, you can run fifteen synthetic checks with Python alone. I used Python 3.14. No client or account is needed.
@@ -122,28 +151,35 @@ For the experimental kits, you can run fifteen synthetic checks with Python alon
 python -I -B check.py
 ```
 
-For the patch and roster checks across all seven profiles, use Git and a clean upstream checkout. Run these commands from this repository. The checkout and output in this example are separate sibling directories.
+Run the first three commands from this repository to check patches and roster filters against a clean upstream checkout. Then choose the `prepare.py` command for the profile you want. These examples keep the checkout and output in separate sibling directories.
 
 ```sh
 git clone https://github.com/KIexster/Project-Lightkeeper.git ../lk-base
 git -C ../lk-base switch --detach 89713ed4c9ac79c00bde8b266a0b4f3935de156f
 python -I -B check.py --server ../lk-base/server
 python -I -B prepare.py h315 ../lk-base/server ../lk-tests/local/h315/skill_loop
+python -I -B prepare.py axe203 ../lk-base/server ../lk-tests/local/axe203/skill_loop
 python -I -B prepare.py h110 ../lk-base/server ../lk-tests/local/h110/skill_loop
 python -I -B prepare.py h209 ../lk-base/server ../lk-tests/local/h209/skill_loop
 python -I -B prepare.py h314 ../lk-base/server ../lk-tests/local/h314/skill_loop
 python -I -B prepare.py h113 ../lk-base/server ../lk-tests/local/h113/skill_loop
 python -I -B prepare.py h111 ../lk-base/server ../lk-tests/local/h111/skill_loop
 python -I -B prepare.py tdb114 ../lk-base/server ../lk-tests/local/tdb114/native
+python -I -B prepare.py gold303 ../lk-base/server ../lk-tests/local/gold303/skill_loop
+python -I -B prepare.py horus107 ../lk-base/server ../lk-tests/local/horus107/skill_loop
+python -I -B prepare.py shield207 ../lk-base/server ../lk-tests/local/shield207/skill_loop
+python -I -B prepare.py trick302 ../lk-base/server ../lk-tests/local/trick302/skill_loop
 ```
 
-`prepare.py` checks the six affected upstream files, copies Python sources, applies **one** profile's patch, and refuses to overwrite an existing output. The h111 and h113 profiles each retain h114 in their test roster. The h110, h209, h314 and h315 profiles each add only their own character to the normal roster filter. All seven profiles change that filter. Do not stack the patches or apply them to your normal save installation.
+`prepare.py` checks the upstream source, copies Python files, applies **one** profile’s patch and refuses to overwrite an existing output. The h111 and h113 profiles each retain h114 in their test roster. The h110, h209, h314 and h315 profiles each add only their own character to the normal roster filter. All seven original profiles change that filter. Do not stack the patches or apply them to your normal save installation.
+
+The five new profiles (`axe203`, `shield207`, `trick302`, `gold303` and `horus107`) ship as source only. Each requires your own matching CN data and a separate test save. They use existing character entries and have no independent native progression. See each profile’s README for its requirements.
 
 ## What's needed for integration
 
 This repository ships source and an AI-generated portrait for V12. **No APK, client libraries, game assets, model package, game tables, saves, logs or compiled binaries are included.** The preparation step does not fetch them.
 
-- The six `test_skill_loop.py` suites use synthetic events and temporary databases. Supply your own matching server tables under the prepared profile's `runtime/tables/`. I tested with a local `runtime/rpc_names.json` as well. Run `python -I -B test_skill_loop.py` **from that prepared directory**. A private trace replay was excluded.
+- The six original `test_skill_loop.py` suites use synthetic events and temporary databases. Supply your own matching server tables under the prepared profile's `runtime/tables/`. I tested with a local `runtime/rpc_names.json` as well. Run `python -I -B test_skill_loop.py` **from that prepared directory**. A private trace replay was excluded.
 - The CN experiments require corresponding records in `RoleData`, `ReliquaryData` and `SkillLite/SkillInfo`, with matching weapons and transformation data. For h110, h111, h113, h209, h314 and h315 the test client also needed matching versions of all three client tables. A stock installation may lack them. Server patches cannot supply missing client data.
 - The included Windows `run.py` files document the original test setup. They expect a separate working CN environment at the example `lk-tests/` root, with `build/loader/drloader.exe`, `toolchain/`, `dump/` and a disposable profile runtime. Use a test character past the tutorial. The original sessions used a private `runtime/probe.json` and a separate `restore/probe.json` for training or verification. Verification options can replace their own test files.
 - For H315, H110, Sima and Sjur, run `python -I -B run.py` from the prepared profile to enter the field. For two stationary targets, add `--range315` for H315, `--range110` for H110, `--range209` for Sima or `--range314` for Sjur. Each range has its own `runtime/training.json`. The launchers initialize missing test saves from the corresponding `restore/probe.json` and keep existing saves.
@@ -152,7 +188,7 @@ This repository ships source and an AI-generated portrait for V12. **No APK, cli
 
 ## Verification and credits
 
-All seven patch and roster checks passed against the pinned base. The revised h113 profile passed 50 integration tests with local data, including English, Chinese and hidden prompts. Previous runs passed 70 H315, 39 H110, 34 Sima Mir, 24 Sjur Eido and 21 Antonio integration tests. These checks exercise the local implementation. The former live server behavior remains unverified. The Windows panel was compiled separately.
+The seven original profiles passed patch and roster checks against the pinned base. The revised h113 profile passed 50 integration tests with local data, including English, Chinese and hidden prompts. Previous runs passed 70 H315, 39 H110, 34 Sima Mir, 24 Sjur Eido and 21 Antonio integration tests. These checks exercise the local implementation. The former live server behavior remains unverified. The Windows panel was compiled separately.
 
 Contributions that isolate a reproducible behavior are welcome. Please include the profile, revision, input sequence and expected vs observed behavior. Keep client data, personal saves and raw logs out of issues and pull requests.
 
