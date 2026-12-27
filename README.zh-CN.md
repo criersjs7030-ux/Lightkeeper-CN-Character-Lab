@@ -216,4 +216,6 @@ python -I -B prepare.py trick302 ../lk-base/server ../lk-tests/local/trick302/sk
 
 欢迎提供角色、版本、按键顺序、预期和实际结果。请勿上传客户端文件、个人存档或原始日志。
 
+OpenAI Codex 协助完成了代码实现、调试和测试。
+
 本项目为非官方社区实验。上游署名及附加许可见 [NOTICE.md](NOTICE.md)。补丁、整理工具和测试沿用 [GNU AGPL v3](LICENSE) 及同一附加许可。游戏内容归相应权利人所有。
