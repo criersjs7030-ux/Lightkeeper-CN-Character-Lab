@@ -1,5 +1,7 @@
 # Optional Osiris practice roster
 
+> [Osiris V12](../../../integrations/osiris/v12) · [中文版](../../../integrations/osiris/v12/README.zh-CN.md) — For the portrait, switching and progression, follow the V12 guide. This page covers the earlier standalone experiment.
+
 This variant uses the star beside Tan-2's name in **Characters → Overview** to switch between two server loadouts. The client still has one card, keyed by `h104`. Its portrait and title can still show Tan-2. The server changes the active abilities, relic and equipment without restarting the session. A separate renderer is required for the Osiris model.
 
 ## Prepare a new profile

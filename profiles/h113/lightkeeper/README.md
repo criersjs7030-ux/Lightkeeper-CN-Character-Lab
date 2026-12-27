@@ -1,5 +1,7 @@
 # Optional Osiris model for the Lightkeeper PC renderer
 
+> [Osiris V12](../../../integrations/osiris/v12) · [中文版](../../../integrations/osiris/v12/README.zh-CN.md) — For the portrait, switching and progression, follow the V12 guide. This page covers the earlier standalone experiment.
+
 Build this in a separate workspace for the h113 test profile. The [standalone preview](../preview) lets you check the model without starting the game. This extra step adds model drawing to a local PC loader. It does not add portraits, rewrite the CN character tables or supply an entire roster interface.
 
 Use the [Lightkeeper PC loader at 7c5bd18](https://github.com/KIexster/Project-Lightkeeper/tree/7c5bd1898d095dcb9ac17c75a05afdc2039a0f81/loader). This is the graphics source revision. The Python practice server still uses the [separate revision specified in the lab instructions](../../../README.md). Keep both checkouts intact.

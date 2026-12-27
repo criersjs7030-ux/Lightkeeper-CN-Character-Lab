@@ -1,0 +1,526 @@
+--- a/loader/src/main.c
++++ b/loader/src/main.c
+@@ -23,7 +23,7 @@
+     fprintf(stderr,
+             "drloader --lib-dir <dir> --data-root <dir> [--dump-root <dir>] [--apk base.apk] [--strict] [--trace-fs]\n"
+             "         [--log-level 0-4] [--no-init] [--no-run] [--run-seconds N (0 = until closed)]\n"
+-            "         [--width W] [--height H] [--draw-size WxH] [--fullscreen] [--touch-keys | --mouse] [--perf] [--walk FROM,TO] [--no-prefetch]\n"
++            "         [--width W] [--height H] [--fit-window] [--draw-size WxH] [--fullscreen] [--touch-keys | --mouse] [--perf] [--walk FROM,TO] [--no-prefetch]\n"
+             "         [--upscale MODE] [--upscale-next MODE (repeatable)] [--sharpen] [--render-option NAME=VALUE (repeatable)] [--frame-generation] [--dump-frame SEC] [lib.so ...]\n"
+             "  default libraries: libNgSocialNet.so libGame.so (dependencies first)\n");
+ }
+@@ -53,6 +53,7 @@
+         else if (!strcmp(argv[i], "--strict")) g_opt.strict = true;
+         else if (!strcmp(argv[i], "--trace-fs")) g_opt.trace_fs = true;
+         else if (!strcmp(argv[i], "--mouse")) { extern bool g_window_mouse; g_window_mouse = true; }
++        else if (!strcmp(argv[i], "--fit-window")) { extern bool g_fit_window; g_fit_window = true; }
+         else if (!strcmp(argv[i], "--no-prefetch")) { extern bool g_prefetch; g_prefetch = false; }
+         else if (!strcmp(argv[i], "--perf")) { extern bool g_perf; g_perf = true; }
+         else if (!strcmp(argv[i], "--upscale")) {
+--- a/loader/src/window.c
++++ b/loader/src/window.c
+@@ -22,6 +22,7 @@
+ static volatile LONG g_cw, g_ch;
+ static volatile LONG g_resize_pending;
+ static int g_req_w = 1280, g_req_h = 720;
++bool g_fit_window;
+ static int g_draw_w, g_draw_h;  // --draw-size: the size at which the game draws, whatever that of the window is
+ static bool g_fullscreen;
+ static WINDOWPLACEMENT g_windowed_placement = { sizeof g_windowed_placement };
+@@ -57,10 +58,12 @@
+ // Where the picture of the game is in a window of this size: all of it, or as large as fits, in the middle
+ void window_picture(int cw, int ch, int *x, int *y, int *w, int *h) {
+     *w = cw; *h = ch;
+-    if (g_draw_w && abs(cw * g_draw_h - ch * g_draw_w) > max(g_draw_w, g_draw_h)) {  // more than one pixel off
++    if (g_draw_w && abs(cw * g_draw_h - ch * g_draw_w) > (g_draw_w > g_draw_h ? g_draw_w : g_draw_h)) {  // more than one pixel off
+         if ((int64_t)cw * g_draw_h > (int64_t)ch * g_draw_w) *w = MulDiv(ch, g_draw_w, g_draw_h);
+         else *h = MulDiv(cw, g_draw_h, g_draw_w);
+     }
++    if (*w < 1) *w = 1;
++    if (*h < 1) *h = 1;
+     *x = (cw - *w) / 2; *y = (ch - *h) / 2;
+ }
+ typedef struct { float x, y; } place;
+@@ -315,6 +318,17 @@
+         RECT c;
+         GetClientRect(g_hwnd, &c);
+         g_cw = c.right; g_ch = c.bottom;
++        if (g_fit_window && !g_draw_w) {
++            // CN keeps startup hit-test coordinates. Give it a stable drawing size
++            // instead of resizing the window once before the first frame.
++            MONITORINFO mi = { sizeof mi };
++            int units = 80;
++            if (GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST), &mi))
++                units = max(80, min(160, (mi.rcMonitor.right - mi.rcMonitor.left) / 16));
++            g_draw_w = 16 * units;
++            g_draw_h = 9 * units;
++        }
++        if (g_fit_window) LOGI("window: CN reference %dx%d", g_draw_w, g_draw_h);
+         ShowWindow(g_hwnd, SW_SHOWNORMAL);  // the first call may follow STARTUPINFO (e.g. minimized)
+         ShowWindow(g_hwnd, SW_SHOWNORMAL);
+         if (a->fullscreen) set_fullscreen(g_hwnd, true);
+@@ -349,7 +363,7 @@
+ bool window_open(int w, int h, bool fullscreen) {
+     static win_args a;
+     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+-    if (g_draw_w && !w && !h) fit(&w, &h);
++    if (g_draw_w && !g_fit_window && !w && !h) fit(&w, &h);
+     if (w <= 0) w = 1280;
+     if (h <= 0) h = 720;
+     a.w = w; a.h = h; a.fullscreen = fullscreen;
+--- a/loader/src/input.c
++++ b/loader/src/input.c
+@@ -119,7 +119,211 @@
+     }
+ }
+ 
+-void input_touch(int action, float x, float y) {  // the mouse is finger 0
++// Both window.c::in_game and QA rehearsal_pos produce game coordinates.
++// The renderer owns the page, node and hit rectangle. Never infer them here.
++extern bool osiris_block_video(int x, int y, int w, int h);
++void window_size(int *w, int *h);
++static bool osiris_video_down(float x, float y) {
++    int w, h;
++    window_size(&w, &h);
++    if (!(x >= 0 && x < w && y >= 0 && y < h)) return false;
++    return osiris_block_video((int)x, (int)y, w, h);
++}
++
++// model_target is published after the renderer checks the selected character.
++// Its low byte is 13/14 only for the current / reserve Osiris studio.
++extern volatile LONG model_target;
++extern volatile LONG m9_orbit_enabled;
++volatile LONG osiris_orbit_mdeg, osiris_center_tap;
++volatile LONG osiris_display_tap_x, osiris_display_tap_y, osiris_display_tap_time;
++static void osiris_native_mouse(int action, float x, float y, int buttons);
++// A deployment can leave the *native* preview on the old reserve slot.
++// Track the user's click separately from camera gestures; the current
++// preview may be an ordinary hero, for which model_target is zero.
++volatile LONG m9_deploy_tap,m9_list_tap;
++volatile LONG m9_tap_position;
++volatile LONG m9_user_gesture;
++volatile LONG m9_gun_armed,m9_gun_tap;
++// A real click on a deployed weapon tile opens a native editable copy of
++// that same slot. Never synthesize an equip, enhancement or purchase.
++static bool m9_gun_click(int action,float x,float y,int buttons){
++    static _Thread_local int held;
++    static _Thread_local bool moved;
++    if(!held && (action!=11 || buttons!=1))return false;
++    int w,h;window_size(&w,&h);
++    int px=w>0?(int)(x*1280.f/w):0,py=h>0?(int)(y*720.f/h):0;
++    int tile=(py>=460 && py<=547)?(px>=908&&px<=1079?1:px>=1098&&px<=1267?2:0):0;
++    if(action==11){
++        DWORD stamp=(DWORD)InterlockedCompareExchange(&m9_gun_armed,0,0);
++        if(!tile || !stamp || GetTickCount()-stamp>230)return false;
++        held=tile;moved=false;
++        InterlockedIncrement(&m9_user_gesture);
++        InterlockedExchange(&m9_deploy_tap,0);
++        return true;
++    }
++    if(tile!=held)moved=true;
++    if(action==12){
++        if(!moved)InterlockedExchange(&m9_gun_tap,held);
++        held=0;
++    }
++    return true;
++}
++bool m9_pick_editor(LONG gesture,int x,int y){
++    int w,h;window_size(&w,&h);
++    if(w<=0 || h<=0 || gesture!=InterlockedCompareExchange(&m9_user_gesture,0,0))return false;
++    float cx=x*w/1280.f,cy=y*h/720.f;
++    osiris_native_mouse(11,cx,cy,1);
++    osiris_native_mouse(12,cx,cy,0);
++    return true;
++}
++static _Thread_local float m9_press_x,m9_press_y;
++static _Thread_local bool m9_click;
++static void m9_observe_click(int action,float x,float y,int before,int after){
++    if(action==11){
++        InterlockedIncrement(&m9_user_gesture);
++        InterlockedExchange(&m9_deploy_tap,0);
++        m9_press_x=x;m9_press_y=y;
++        m9_click=before==0 && after==1;
++        return;
++    }
++    if(!m9_click)return;
++    int w,h;
++    window_size(&w,&h);
++    if(w<=0 || h<=0 || fabsf(x-m9_press_x)*1280.f>w*7.f ||
++       fabsf(y-m9_press_y)*720.f>h*7.f){m9_click=false;return;}
++    if(action!=12)return;
++    m9_click=false;
++    if(before!=1 || after)return;
++    float px=x*1280.f/w,py=y*720.f/h;
++    LONG now=(LONG)GetTickCount();
++    if(px>=914 && px<=1260 && py>=621 && py<=683)
++        InterlockedExchange(&m9_deploy_tap,now);
++    if(px>=21 && px<=281 && py>=98 && py<=623){
++        InterlockedExchange(&m9_tap_position,((LONG)py<<16)|(LONG)px);
++        InterlockedExchange(&m9_list_tap,(now&~3L)|(px>126?2:1));
++    }
++}
++// The renderer has checked that both rows are visible and the reserve
++// still has focus. Use the same per-game queue as a native card tap.
++// A new press, key or wheel cancels it. No desktop input is generated.
++bool m9_focus_current(LONG token,int x,int y){
++    int w,h;
++    window_size(&w,&h);
++    if(w<=0 || h<=0 || !token ||
++       InterlockedCompareExchange(&m9_deploy_tap,0,token)!=token)return false;
++    float px=x*w/1280.f,py=y*h/720.f;
++    osiris_native_mouse(11,px,py,1);
++    osiris_native_mouse(12,px,py,0);
++    return true;
++}
++typedef struct {
++    LONG target, initial;
++    float x, y, raw_x, raw_y;
++    bool center, dragged, canceled;
++} osiris_pointer;
++static _Thread_local osiris_pointer osiris_press;
++
++static bool osiris_press_begin(float x, float y) {
++    LONG target=InterlockedCompareExchange(&model_target,0,0);
++    int mode=target&255;
++    if (mode!=13 && mode!=14) return false;
++    int w,h;
++    window_size(&w,&h);
++    if (!(x>=0 && x<w && y>=0 && y<h)) return false;
++    float px=x*1280.f/w, py=y*720.f/h;
++    // Exclude the roster, skill tabs, right-hand controls and the header.
++    // On talent, relic and other tabs forward the real mouse stream,
++    // while still observing unmodified taps for the detail-page title.
++    bool center=InterlockedCompareExchange(&m9_orbit_enabled,0,0)!=0 &&
++                px>=348 && px<=812 && py>=88 && py<=674;
++    osiris_press=(osiris_pointer){.target=target,
++        .initial=InterlockedCompareExchange(&osiris_orbit_mdeg,0,0),
++        .x=px,.y=py,.raw_x=x,.raw_y=y,.center=center};
++    return center;
++}
++
++static void osiris_press_track(float x,float y,bool release,int buttons) {
++    osiris_pointer *p=&osiris_press;
++    if (!p->target) return;
++    int w,h;
++    window_size(&w,&h);
++    if (w<1 || h<1 || (buttons&~1) ||
++        (p->center && !InterlockedCompareExchange(&m9_orbit_enabled,0,0)) ||
++        p->target!=InterlockedCompareExchange(&model_target,0,0)) p->canceled=true;
++    if (!p->canceled) {
++        float dx=x*1280.f/w-p->x, dy=y*720.f/h-p->y;
++        if (!p->dragged && dx*dx+dy*dy>=36.f) {
++            if (p->center && fabsf(dx)>=fabsf(dy)) p->dragged=true;
++            else p->canceled=true;
++        }
++        if (p->dragged) {
++            // Use the displacement from the initial grab, not per-event rounded deltas.
++            // 720 logical pixels cover one revolution at any window / render size.
++            LONG angle=(p->initial+(LONG)roundf(dx*500.f))%360000;
++            if (angle<0) angle+=360000;
++            InterlockedExchange(&osiris_orbit_mdeg,angle);
++            if (release) LOGI("M8 orbit %ld mdeg",angle);
++        } else if (release && !p->canceled) {
++            LONG tx=(LONG)p->x,ty=(LONG)p->y,now=(LONG)GetTickCount();
++            InterlockedExchange(&osiris_display_tap_x,tx);
++            InterlockedExchange(&osiris_display_tap_y,ty);
++            InterlockedExchange(&osiris_display_tap_time,now);
++            if (p->center) {
++                // A real tap still opens the game's native options. A horizontal
++                // drag never sends a down/up pair, even if it returns to its start.
++                InterlockedExchange(&osiris_center_tap,now);
++                osiris_native_mouse(11,p->raw_x,p->raw_y,1);
++                osiris_native_mouse(12,p->raw_x,p->raw_y,0);
++            }
++            LOGI("M8 studio tap %ld %ld center=%d",tx,ty,(int)p->center);
++        }
++    }
++    if (release) p->target=0;
++}
++
++// Window messages and the QA script run on different producer threads.
++// Latch only a *new* left press. A drag begun elsewhere keeps its release,
++// including capture loss and movement across the covered video.
++static _Thread_local int osiris_buttons;
++static _Thread_local bool osiris_hide_left;
++static bool osiris_filter_mouse(int action, float x, float y, int *buttons) {
++    if(m9_gun_click(action,x,y,*buttons))return true;
++    if (action == 11 || action == 12) {
++        int before = osiris_buttons;
++        int incoming = *buttons; // state AFTER the button transition
++        m9_observe_click(action,x,y,before,incoming);
++        osiris_buttons = incoming;
++        if (action == 11 && (incoming & 1) && !(before & 1)) {
++            osiris_press.target=0;
++            osiris_hide_left = osiris_video_down(x, y) ||
++                               (incoming==1 && osiris_press_begin(x,y));
++        } else if (before & 1) {
++            osiris_press_track(x,y,!(incoming&1),incoming);
++        }
++        if (!osiris_hide_left) return false;
++        if (!(incoming & 1)) osiris_hide_left = false;
++        *buttons &= ~1;
++        // While left is hidden, right/middle transitions must still arrive.
++        return (before & ~1) == *buttons;
++    }
++    if (action==2 && (*buttons&1)) {
++        m9_observe_click(action,x,y,osiris_buttons,*buttons);
++        osiris_press_track(x,y,false,*buttons);
++    }
++    if (!osiris_hide_left) return false;
++    *buttons &= ~1;
++    return action == 2 && !*buttons;
++}
++
++void input_touch(int action, float x, float y) {
++    static _Thread_local bool osiris_hide_touch;
++    if (action == 0) InterlockedExchange(&m9_deploy_tap,0);
++    if (action == 0 && !g_touching && !osiris_hide_touch)
++        osiris_hide_touch = osiris_video_down(x, y);
++    if (osiris_hide_touch) {
++        if (action == 1) osiris_hide_touch = false;
++        return;
++    }  // the mouse is finger 0
+     if ((action == 2 || action == 1) && !g_touching) return;
+     if (action == 1 && x < 0) { x = g_last_x; y = g_last_y; }
+     if (action == 0) g_touching = true;
+@@ -172,6 +376,10 @@
+ // 12 button release; buttons: 1 left, 2 right, 4 middle, all held after the event. The engine ignores
+ // the plain down and up of a mouse.
+ void input_mouse(int action, float x, float y, int buttons) {
++    if (!osiris_filter_mouse(action, x, y, &buttons))
++        osiris_native_mouse(action,x,y,buttons);
++}
++static void osiris_native_mouse(int action, float x, float y, int buttons) {
+     in_event *e = calloc(1, sizeof *e);
+     if (!e) return;
+     e->type = 2;
+@@ -187,6 +395,7 @@
+ 
+ // Movement while the game has captured the pointer (Platform.lockCursor).
+ void input_mouse_relative(float dx, float dy, int buttons) {
++    if (osiris_hide_left) buttons &= ~1;
+     in_event *e = calloc(1, sizeof *e);
+     if (!e) return;
+     e->type = 2;
+@@ -201,6 +410,7 @@
+ }
+ 
+ void input_scroll(float x, float y, float vscroll) {
++    InterlockedExchange(&m9_deploy_tap,0);InterlockedIncrement(&m9_user_gesture);
+     in_event *e = calloc(1, sizeof *e);
+     e->type = 2;
+     e->source = MOUSE;
+@@ -214,6 +424,9 @@
+ }
+ 
+ void input_key(int keycode, bool down, int repeat) {
++    extern void roster_wake(void);
++    if(down && !repeat && (keycode==37 || keycode==4 || keycode==61 || keycode==111))roster_wake();
++    if (down){InterlockedExchange(&m9_deploy_tap,0);InterlockedIncrement(&m9_user_gesture);}
+     if (!keycode) return;
+     in_event *e = calloc(1, sizeof *e);
+     e->type = 1;
+--- a/loader/src/vulkan.c
++++ b/loader/src/vulkan.c
+@@ -273,6 +273,9 @@
+ static int g_nqueues;
+ static struct { VkSwapchainKHR sc; VkFormat fmt; VkExtent2D ext, window; uint32_t n; VkImage img[16]; } g_sc;  // ext, img: those of the game
+ static volatile long g_presents;
++extern bool g_fit_window;
++static bool cn_copy_ok;
++static void panel_drop(VkSwapchainKHR sc);
+ 
+ static bool swapchain_size_changed(VkSwapchainKHR sc) {
+     if (!sc || sc != g_sc.sc) return false;
+@@ -303,6 +306,14 @@
+     VkExtent2D draw = { (uint32_t)gw, (uint32_t)gh };
+     bool other_size = draw.width != c.imageExtent.width || draw.height != c.imageExtent.height;
+     if (other_size || g_frame_generation) c.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
++    if (g_fit_window && !(c.imageUsage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
++        PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR capsfn =
++            (void *)p_gipa(g_vk_last_instance, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
++        VkSurfaceCapabilitiesKHR caps;
++        if (capsfn && g_pd && !capsfn(g_pd, c.surface, &caps) &&
++            (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT))
++            c.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
++    }
+     // Android pre-rotation / inherited alpha have no meaning on a desktop window
+     c.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+     if (c.compositeAlpha != VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) c.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+@@ -319,6 +330,7 @@
+     }
+     if (r == VK_SUCCESS) {
+         g_dev = dev;
++        cn_copy_ok = g_fit_window && (c.imageUsage & VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+         g_sc.sc = *out; g_sc.fmt = c.imageFormat; g_sc.ext = other_size ? draw : c.imageExtent; g_sc.window = c.imageExtent;
+         PFN_vkGetSwapchainImagesKHR gi = (PFN_vkGetSwapchainImagesKHR)p_gdpa(dev, "vkGetSwapchainImagesKHR");
+         g_sc.n = 16;
+@@ -339,6 +351,7 @@
+     return *n < have ? VK_INCOMPLETE : VK_SUCCESS;
+ }
+ static SYSV void vk_DestroySwapchainKHR(VkDevice dev, VkSwapchainKHR sc, const VkAllocationCallbacks *a) {
++    panel_drop(sc);
+     frame_gen_swapchain_gone(sc);
+     draw_size_destroy(sc);
+     if (sc && sc == g_sc.sc) g_sc.sc = VK_NULL_HANDLE;
+@@ -385,7 +398,7 @@
+     int64_t t = g_frame_generation ? perf_now() : 0;
+     // The engine looks at the size of the surface before every frame. With --draw-size that is always the same, so it is
+     // told here that the window has another size.
+-    VkResult r = draw_size_images(sc, &n) && swapchain_size_changed(sc) ? VK_ERROR_OUT_OF_DATE_KHR
++    VkResult r = (g_fit_window || draw_size_images(sc, &n)) && swapchain_size_changed(sc) ? VK_ERROR_OUT_OF_DATE_KHR
+                                                                        : real(dev, sc, timeout, semaphore, fence, index);
+     if (t) waited(t);
+     if (r == VK_SUBOPTIMAL_KHR) r = VK_SUCCESS;  // there is an image, but the engine takes it for a failure
+@@ -495,6 +508,14 @@
+ static void capture(VkQueue q, uint32_t image_index, int frame) {
+     if (g_dev && image_index < g_sc.n) capture_image(q, g_sc.img[image_index], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, g_sc.ext, g_sc.fmt, frame, "");
+ }
++#include "cn_labels.h"
++#include "cn_submit.h"
++#include "model_device.h"
++static void panel_drop(VkSwapchainKHR sc) {
++    if (ui.surface && ui.surface == sc) panel_end();
++    if (sc && g_sc.sc == sc) cn_copy_ok = false;
++}
++
+ static SYSV VkResult vk_QueuePresentKHR(VkQueue q, const VkPresentInfoKHR *pi) {
+     static PFN_vkQueuePresentKHR real;
+     if (!real) real = (PFN_vkQueuePresentKHR)p_gdpa(g_dev, "vkQueuePresentKHR");
+@@ -507,7 +528,14 @@
+     // the present has to run so that its wait semaphores are consumed (the engine reuses them).
+     bool stale = false, captured = false;
+     for (uint32_t i = 0; i < pi->swapchainCount; i++) stale |= swapchain_size_changed(pi->pSwapchains[i]);
+-    long n = InterlockedIncrement(&g_presents);
++    // Draw in game coordinates before frame generation and the final letterbox blit.
++    VkPresentInfoKHR annotated;
++    if (!stale && cn_copy_ok) {
++        annotated = *pi;
++        panel_frame(q, &annotated);
++        pi = &annotated;
++    }
++    m_present(q); long n = InterlockedIncrement(&g_presents);
+     if (n == 1) LOGI("vulkan: first frame presented");
+     if (n == 60 || n == 600 || n % 1800 == 0) LOGI("vulkan: %ld frames presented", n);
+     if (g_vk_capture_frame && n == g_vk_capture_frame && pi->swapchainCount && pi->pSwapchains[0] == g_sc.sc)
+--- a/loader/src/vk_follow.c
++++ b/loader/src/vk_follow.c
+@@ -42,7 +42,7 @@
+ // ---- the next function: the loader's own hook (System V) or the driver's ----
+ #define FUNCTIONS(X) X(CreateImage) X(CreateBuffer) X(CreateImageView) X(CreateShaderModule) X(CreateGraphicsPipelines) X(CreateRenderPass) \
+     X(CreateRenderPass2KHR) X(CreateFramebuffer) X(UpdateDescriptorSets) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdBeginRenderPass) \
+-    X(CmdDraw) X(CmdDrawIndexed) X(CmdEndRenderPass) X(BindBufferMemory) X(BindBufferMemory2) X(BindBufferMemory2KHR) X(MapMemory) X(UnmapMemory) X(QueueSubmit)
++    X(CmdBindVertexBuffers) X(CmdBindIndexBuffer) X(CmdDraw) X(CmdDrawIndexed) X(CmdEndRenderPass) X(BindBufferMemory) X(BindBufferMemory2) X(BindBufferMemory2KHR) X(MapMemory) X(UnmapMemory) X(QueueSubmit)
+ #define X(n) static struct { void *fn; bool sysv; } next_##n;
+ FUNCTIONS(X)
+ #undef X
+@@ -62,6 +62,7 @@
+     return p->n && p->format[0] == VK_FORMAT_R16G16_SFLOAT && *depth > 0 ? 0 : -1;
+ }
+ 
++#include "model_pass.h"
+ static SYSV VkResult h_CreateImage(VkDevice d, const VkImageCreateInfo *ci, const VkAllocationCallbacks *a, VkImage *out) {
+     VkImageCreateInfo c = *ci;
+     if (ci->usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))
+@@ -93,7 +94,7 @@
+     const uint8_t *p = (const uint8_t *)ci->pCode;
+     bool yes = contains(p, ci->codeSize, "cTemporalBlendParameter") && contains(p, ci->codeSize, "lastViewProjTex") && contains(p, ci->codeSize, "sDepthBufferSampler");
+     if (yes) LOGI("follow: the shader of the temporal scaler was made");
+-    SET(g_modules, *out, yes);
++    SET(g_modules, *out, yes); m_module(*out,ci);
+     return r;
+ }
+ static SYSV VkResult h_CreateGraphicsPipelines(VkDevice d, VkPipelineCache c, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out) {
+@@ -101,7 +102,7 @@
+     for (uint32_t i = 0; r == VK_SUCCESS && i < n; i++) {
+         bool yes = false, m;
+         for (uint32_t s = 0; s < ci[i].stageCount; s++) yes |= get(&g_modules, (uint64_t)ci[i].pStages[s].module, &m, sizeof m) && m;
+-        SET(g_pipes, out[i], yes);
++        SET(g_pipes, out[i], yes); m_pipeline(d,out[i],ci+i);
+     }
+     return r;
+ }
+@@ -155,6 +156,7 @@
+         }
+     }
+     ReleaseSRWLockExclusive(&g_lock);
++    m_update(n,w);
+     NEXT(UpdateDescriptorSets, d, n, w, nc, c);
+ }
+ static void same_buffer(VkCommandBuffer cb) { if (t.cb != cb) { memset(&t, 0, sizeof t); t.cb = cb; } }
+@@ -179,6 +181,7 @@
+ static SYSV void h_CmdBindPipeline(VkCommandBuffer cb, VkPipelineBindPoint p, VkPipeline pipe) {
+     if (active() && p == VK_PIPELINE_BIND_POINT_GRAPHICS) { same_buffer(cb); if (!get(&g_pipes, (uint64_t)pipe, &t.scaler, sizeof t.scaler)) t.scaler = false; }
+     if (g_fsr3 && p == VK_PIPELINE_BIND_POINT_COMPUTE) { compute_buffer(cb); g_compute.pipe = pipe; }
++    if(!p){m_cb(cb);mr.pipe=pipe;}
+     NEXT(CmdBindPipeline, cb, p, pipe);
+ }
+ static SYSV void h_CmdBindDescriptorSets(VkCommandBuffer cb, VkPipelineBindPoint p, VkPipelineLayout l, uint32_t first, uint32_t n, const VkDescriptorSet *sets, uint32_t nd, const uint32_t *dyn) {
+@@ -191,6 +194,7 @@
+         t.dynamic = skip < nd ? dyn[skip] : 0;
+     }
+     if (g_fsr3 && p == VK_PIPELINE_BIND_POINT_COMPUTE) compute_sets(cb, l, first, n, sets, nd, dyn);
++    if(!p)m_sets(cb,l,first,n,sets,nd,dyn);
+     NEXT(CmdBindDescriptorSets, cb, p, l, first, n, sets, nd, dyn);
+ }
+ static void compute_again(VkCommandBuffer cb) {
+@@ -204,6 +208,7 @@
+         t.drawn = false;
+         t.in_pass = get(&g_passes, (uint64_t)bi->renderPass, &t.pass, sizeof t.pass) && get(&g_targets, (uint64_t)bi->framebuffer, &t.target, sizeof t.target);
+     }
++    m_cb(cb);mr.ext=bi->renderArea.extent;
+     NEXT(CmdBeginRenderPass, cb, bi, c);
+ }
+ static bool replaced(VkCommandBuffer cb) {  // this draw is the scaler's and FSR 3.1 takes its place
+@@ -211,8 +216,8 @@
+     t.drawn = true;
+     return g_fsr3 && fsr3_game_draw(&t);
+ }
+-static SYSV void h_CmdDraw(VkCommandBuffer cb, uint32_t v, uint32_t i, uint32_t fv, uint32_t fi) { if (!replaced(cb)) NEXT(CmdDraw, cb, v, i, fv, fi); }
+-static SYSV void h_CmdDrawIndexed(VkCommandBuffer cb, uint32_t n, uint32_t i, uint32_t f, int32_t o, uint32_t fi) { if (!replaced(cb)) NEXT(CmdDrawIndexed, cb, n, i, f, o, fi); }
++static SYSV void h_CmdDraw(VkCommandBuffer cb, uint32_t v, uint32_t i, uint32_t fv, uint32_t fi) { if (!replaced(cb) && !m_intro(cb,v,false)) NEXT(CmdDraw, cb, v, i, fv, fi); }
++static SYSV void h_CmdDrawIndexed(VkCommandBuffer cb, uint32_t n, uint32_t i, uint32_t f, int32_t o, uint32_t fi) { if (!replaced(cb) && !m_draw(cb,n,i,f,o,fi)) NEXT(CmdDrawIndexed, cb, n, i, f, o, fi); }
+ static SYSV void h_CmdEndRenderPass(VkCommandBuffer cb) {
+     NEXT(CmdEndRenderPass, cb);
+     if (!active() || t.cb != cb || !t.in_pass) return;
+@@ -226,17 +231,17 @@
+ }
+ 
+ // ---- where the game has its buffers mapped ----
+-static void bound(VkBuffer b, VkDeviceMemory m, VkDeviceSize o) { if (g_fsr3) { buffer_info i = { m, o }; SET(g_buffers, b, i); } }
++static void bound(VkBuffer b, VkDeviceMemory m, VkDeviceSize o) { { buffer_info i = { m, o }; SET(g_buffers, b, i); } }
+ static SYSV VkResult h_BindBufferMemory(VkDevice d, VkBuffer b, VkDeviceMemory m, VkDeviceSize o) { bound(b, m, o); return NEXT(BindBufferMemory, d, b, m, o); }
+ static SYSV VkResult h_BindBufferMemory2(VkDevice d, uint32_t n, const VkBindBufferMemoryInfo *i) { for (uint32_t k = 0; k < n; k++) bound(i[k].buffer, i[k].memory, i[k].memoryOffset); return NEXT(BindBufferMemory2, d, n, i); }
+ static SYSV VkResult h_BindBufferMemory2KHR(VkDevice d, uint32_t n, const VkBindBufferMemoryInfo *i) { for (uint32_t k = 0; k < n; k++) bound(i[k].buffer, i[k].memory, i[k].memoryOffset); return NEXT(BindBufferMemory2KHR, d, n, i); }
+ static SYSV VkResult h_MapMemory(VkDevice d, VkDeviceMemory m, VkDeviceSize o, VkDeviceSize n, VkMemoryMapFlags f, void **out) {
+     VkResult r = NEXT(MapMemory, d, m, o, n, f, out);
+-    if (r == VK_SUCCESS && g_fsr3) { mapped_info i = { *out, o, n }; SET(g_mapped, m, i); }
++    if (r == VK_SUCCESS) { mapped_info i = { *out, o, n }; SET(g_mapped, m, i); }
+     return r;
+ }
+ static SYSV void h_UnmapMemory(VkDevice d, VkDeviceMemory m) {
+-    if (g_fsr3) { mapped_info i = { 0 }; SET(g_mapped, m, i); }
++    { mapped_info i = { 0 }; SET(g_mapped, m, i); }
+     NEXT(UnmapMemory, d, m);
+ }
+ static SYSV VkResult h_QueueSubmit(VkQueue q, uint32_t n, const VkSubmitInfo *si, VkFence f) {
+@@ -254,7 +259,7 @@
+ 
+ // The function that the game gets instead of fn, or fn itself.
+ void *vk_follow_hook(const char *name, void *fn, bool sysv) {
+-    if ((!g_frame_dump_n && !g_fsr3) || !fn) return fn;
++    if (!fn) return fn;
+ #define X(n) if (!strcmp(name, "vk" #n)) { next_##n.fn = fn; next_##n.sysv = sysv; return (void *)h_##n; }
+     FUNCTIONS(X)
+ #undef X
+--- a/loader/CMakeLists.txt
++++ b/loader/CMakeLists.txt
+@@ -73,7 +73,7 @@
+ endif()
+ message(STATUS "Vulkan headers: ${VK_INCLUDE}")
+ target_include_directories(drloader PRIVATE "${VK_INCLUDE}")
+-target_link_libraries(drloader PRIVATE synchronization bcrypt ws2_32 user32 gdi32 psapi winmm avrt ole32 mfuuid)
++target_link_libraries(drloader PRIVATE synchronization bcrypt ws2_32 user32 gdi32 psapi winmm avrt ole32 mfuuid gdiplus)
+ # Android main thread has an 8 MB stack; give ourselves room, fully committed (see shim_pthread.c).
+ target_link_options(drloader PRIVATE "SHELL:-Xlinker /STACK:16777216,16777216" -g -Wl,/DEBUG)
+ 

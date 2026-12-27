@@ -1,5 +1,7 @@
 # Run Osiris locally
 
+> [Osiris V12](../../../integrations/osiris/v12) · [中文版](../../../integrations/osiris/v12/README.zh-CN.md) — Build this preview first, then return to V12 for the in-game setup.
+
 This viewer plays the 12-second idle on the locally converted model. It does not need a game install, a server or Unity. The [practice profile](../roster) and [optional game renderer](../lightkeeper) are separate steps if you want to play.
 
 ## Get the two inputs

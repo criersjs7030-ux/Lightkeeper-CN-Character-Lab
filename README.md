@@ -2,11 +2,11 @@
 
 [中文说明](README.zh-CN.md) · [Project Lightkeeper](https://github.com/KIexster/Project-Lightkeeper) · [Server revision for the seven profiles](https://github.com/KIexster/Project-Lightkeeper/commit/89713ed4c9ac79c00bde8b266a0b4f3935de156f)
 
-This lab documents character experiments for the Chinese client of *Destiny: Rising*. Thanks to the Project Lightkeeper contributors for making these experiments possible.
+Character restoration for Destiny: Rising CN, built on Project Lightkeeper. Explore Osiris V12 with a custom model, roster switching and progression, plus unreleased kits and fixes for released characters. Thanks to the Project Lightkeeper contributors for making these experiments possible.
 
 | Project | Where to start |
 | --- | --- |
-| **[Osiris model and roster](integrations/osiris)** | [Overview](#osiris-model-and-roster) · [Preview the idle](profiles/h113/preview) · [Switch characters](profiles/h113/roster) · [PC renderer](profiles/h113/lightkeeper) |
+| **[Osiris model and roster](integrations/osiris)** | [Build V12](integrations/osiris/v12) · [Preview the idle](profiles/h113/preview) · [Combat guide](#osiris-on-the-practice-range) |
 | **[Released character mechanics](#released-character-mechanics)** | [Tariq · h311](mechanics/tarik/README.md) covers passive energy gain and weapon mastery. |
 | **[Unreleased character kits](#unreleased-character-kits)** | Explore six experimental kits and one native roster test. [Check and prepare the seven profiles](#check-the-code). |
 
@@ -14,9 +14,9 @@ This lab documents character experiments for the Chinese client of *Destiny: Ris
 
 [Integration guide and version checklist](integrations/osiris) · [Skill kit and controls](#osiris-on-the-practice-range)
 
-In **Characters → Overview**, click the star beside Tan-2's name to switch to Osiris. Click it again to switch back without restarting. The [shared-card variant](profiles/h113/roster) keeps separate weapons, artifact slots, relic levels and ascension data for the two characters. To test the switch, try [Osiris's Q → Q combo](#osiris-on-the-practice-range) on the range.
+**[Start with Osiris V12](integrations/osiris/v12)** for the PC model, custom portrait, name and relic panel, weapon changes, artifacts and independent relic upgrades. In **Characters → Overview**, click the star beside Tan-2's name to switch to Osiris. Try [Q → Q on the range](#osiris-on-the-practice-range), then click the star again to return to Tan-2 without restarting.
 
-The public build uses **one native card** with Tan-2's name and portrait. Equipment changes and shared-card upgrades are disabled to prevent spending materials on the wrong character. The private V12 interface and progression features are outside this release.
+Both characters share **one native roster slot**. The PC renderer draws Osiris's details over parts of the CN interface. The server tracks each loadout separately. Some menus still use Tan-2's labels. The older [roster-only experiment](profiles/h113/roster) keeps the original restrictions.
 
 The [idle and shader source](profiles/h113/presentation) covers the palm crystal dissolving into 144 fragments, the collar correction and feather motion. The [render adapter](profiles/h113/render) supports a standalone preview and Vulkan. The server profile alone displays the existing client model.
 
@@ -27,8 +27,7 @@ The [idle and shader source](profiles/h113/presentation) covers the palm crystal
 To use the model in the CN practice range, follow these steps in order.
 
 1. Finish the viewer build and keep the output folder. [Model conversion details](profiles/h113/model_build) explain the optional reference pose.
-2. Use the [shared-card installer](profiles/h113/roster) in a **fresh test profile**. For Osiris alone, the [standard h113 setup](#check-the-code) also works. Both require [your own CN runtime and matching tables](#whats-needed-for-integration).
-3. Build the [experimental PC renderer](profiles/h113/lightkeeper) and install it in that profile. The graphics and server checkouts use **different pinned revisions**. Run `python -I -B run.py --range113 --graphics113` in the prepared directory. Omit `--graphics113` to keep the original renderer.
+2. Follow the [V12 build and checks](integrations/osiris/v12) with your own matching CN runtime and a disposable practice profile. The guide pins separate upstream revisions for the server and PC renderer.
 
 ## Released character mechanics
 
@@ -64,7 +63,7 @@ Press the second key within ten seconds. Each completed branch costs 40 Solar en
 
 [Phoenix damage](profiles/h113/server/phoenix_radius.py) now follows projectile contacts. Each target has a separate 0.2 s hit interval. The first damaging hit starts a five-second window. Kills extend it by one second each, up to ten seconds. Base damage per hit ranges from 65 at Q rank 1 to 260 at rank 18. Profiles without rank data use rank 1. A confirmed inward pass can add one projected hit between two and three metres on stationary practice captains. Moving enemies use reported contacts only.
 
-The phoenix carries a summon source. Hosts can implement `session.osiris_summon_bonus(source, target)` to return a fractional bonus such as `0.25` for 25%. The default bonus is zero. The private build's artifact system is separate.
+The phoenix carries a summon source. Hosts can implement `session.osiris_summon_bonus(source, target)` to return a fractional bonus such as `0.25` for 25%. The default bonus is zero. The integrated [V12 summon rules](integrations/osiris/v12/server/summons.py) handle the three summon contracts separately from this older kit.
 
 ### H315 on the practice range
 
@@ -142,7 +141,7 @@ python -I -B prepare.py tdb114 ../lk-base/server ../lk-tests/local/tdb114/native
 
 ## What's needed for integration
 
-This repository ships source only. **No APK, client libraries, assets, game tables, saves, logs or compiled binaries are included.** The preparation step does not fetch them.
+This repository ships source and an AI-generated portrait for V12. **No APK, client libraries, game assets, model package, game tables, saves, logs or compiled binaries are included.** The preparation step does not fetch them.
 
 - The six `test_skill_loop.py` suites use synthetic events and temporary databases. Supply your own matching server tables under the prepared profile's `runtime/tables/`. I tested with a local `runtime/rpc_names.json` as well. Run `python -I -B test_skill_loop.py` **from that prepared directory**. A private trace replay was excluded.
 - The CN experiments require corresponding records in `RoleData`, `ReliquaryData` and `SkillLite/SkillInfo`, with matching weapons and transformation data. For h110, h111, h113, h209, h314 and h315 the test client also needed matching versions of all three client tables. A stock installation may lack them. Server patches cannot supply missing client data.
