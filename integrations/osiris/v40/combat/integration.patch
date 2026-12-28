@@ -1,0 +1,1245 @@
+--- a/server_hand23/abilities.py
++++ b/server_hand23/abilities.py
+@@ -15,4 +15,5 @@
+ import combat
+ import prologue
++from osiris import Osiris, SOLAR, COLUMNS, SUPER, PASSIVE, MASTERY, INITIAL
+ 
+ KEY_ID, KEY_PARENT, KEY_SPELL = 1, 3, 11  # USkillLiteContextKey.LogicContextKeyCode
+@@ -93,4 +94,8 @@
+         if buttons.get(skill, 0) < 0:
+             buttons[skill] = next(b for b in ABILITY_BUTTONS if b not in buttons.values())
++    if role == 'h113':
++        # The follow-ups use 52..55. Leave them unbound until a primer is fired.
++        buttons.update({k: 0 for k in SOLAR if info(k)})
++        buttons.update({k: b for k, b in zip(COLUMNS[0], (10, 9))})
+     return buttons or {prologue.MELEE_SKILL: info(prologue.MELEE_SKILL).get("buttonEnum", 0)}
+ 
+@@ -107,4 +112,5 @@
+     def __init__(self, session):
+         self.session = session
++        self.osiris = Osiris(session)
+         self.own, self.known = {}, {}  # the skills of the character, and those that the client has got from us
+         self.spells, self.skills = {}, {}  # the number of an effect -> its spell, and the skill it comes from
+@@ -119,9 +125,12 @@
+     def first(self, role, weapon):
+         """The skills for the login."""
++        self.osiris.reset()
+         self.own = of(role)
+         self.known = prologue.skills([*shots(weapon), *self.own], buttons=self.own)
++        if role=="h113":self.osiris.gate27()
+         return self.known
+ 
+     def become(self, role, weapon):
++        self.osiris.reset()
+         self.own = of(role)
+         self.hold(weapon)
+@@ -130,4 +139,6 @@
+         """The player has this weapon in his hands: its skills and those of the character are the ones he has now."""
+         new = prologue.skills([*shots(weapon), *self.own], buttons=self.own)
++        if PASSIVE in self.own and self.session.characters.role == 'h113':
++            self.osiris.loadout(new)
+         maps = [(name, new.get(name, {}), self.known.get(name, {})) for name in ("SkillLite_skillData", "Slot_slotData")]
+         for name, now, before in maps:
+@@ -140,4 +151,9 @@
+                     self.set(name, key, value=now[key])
+         self.known = new
++        if PASSIVE in self.own and self.session.characters.role=='h113':
++            # When a role replaces another role with the same Super slot,
++            # explicitly resend the selection gate even without a slot change.
++            self.set('Slot_slotData',3,'forbid',value=new['Slot_slotData'][3]['forbid'])
++            self.osiris.projection29(force=True)
+ 
+     def number(self, name):
+@@ -194,4 +210,25 @@
+         self.session.entity_call("Slot.UpdateSlot", [conf["FireType"]], True, eid=self.session.avatar_id)
+ 
++    def dawn_power23(self, power):
++        """Sync h113's transform bar only. The Super activation slot is separate."""
++        if (not self.form or self.form.get("skillID") != SUPER or
++                self.session.characters.role != "h113" or self.leaving):
++            return
++        full = float(self.form["maxEnergy"])
++        energy = min(full, max(0., power))
++        self.charge({"FireType": SUPER_ENERGY}, energy)
++        if energy <= 0.:
++            self.leaving = True
++            self.session.set_props(self.session.avatar_id, {"SuperAbility_preExiting": True})
++
++    def dawn_sword_slot23(self, disabled):
++        if (not self.form or self.form.get('skillID')!=SUPER or
++                self.session.characters.role!='h113' or self.leaving or
++                2203 not in self.form['ReplaceSkills']):
++            return
++        slot=info(2203)['FireType']
++        self.set('Slot_slotData',slot,'disable',value=disabled)
++        self.session.entity_call('Slot.UpdateSlot',[slot],True,eid=self.session.avatar_id)
++
+     def place(self, skill):
+         """Which of the character's skills this is (ReliquaryData): activeSkill_3 is his way to hit, superAbility the Super."""
+@@ -205,4 +242,13 @@
+     def cast(self, skill, effect):
+         """The player uses a skill."""
++        # Revalidate before any cost or bounty event, then keep the same
++        # timestamp for the full transaction, even on the last tick.
++        if skill==SUPER and self.session.characters.role=='h113':
++            now28=time.monotonic()
++            route28=self.osiris.enhanced27.route28(now28)
++            if (route28 is None or self.osiris._aim20 is not None or self.form
++                    or self.osiris.eye27.until or not self.osiris.power_ready28()):
++                self.osiris.gate27(now28)
++                return
+         conf = info(skill)
+         if not self.form and self.place(skill) == "superAbility":
+@@ -210,9 +256,17 @@
+         self.skills[effect] = skill
+         self.skills.pop(effect - 1000, None)
+-        if conf.get("useEnergy"):
++        # The one-use Eye ring shares QV's button, not its charge pool.
++        ring31=(skill==1845 and self.session.characters.role=='h113' and self.osiris.eye27.active(time.monotonic()))
++        if conf.get("useEnergy") and not ring31:
+             self.charge(conf, conf["maxEnergy"] - conf["useEnergy"])
+         if conf.get("clsName") == "SkillSword" and conf["FireType"] == HEAVY:
+             self.swing()
+         self.session.combat.heal(self.number(HEALS.get(skill)))
++        if skill==SUPER and self.session.characters.role=='h113':
++            row=self.known.get('Slot_slotData',{}).get(3)
++            if row is not None:row.update(curEnergy=0.,refreshTime=time.time())
++            if route28==1845:
++                self.osiris.eye27.start(effect,now28)
++                return
+         if form(skill) and not self.form:
+             self.enter(form(skill))
+@@ -230,9 +284,12 @@
+     def guard(self):
+         """How much of a hit gets through to the player."""
+-        return SUPER_GUARD if self.form else 1.0
++        factor = self.osiris.guard_factor() if self.session.characters.role == 'h113' else 1.
++        return factor * (SUPER_GUARD if self.form else 1.)
+ 
+     def enter(self, new):
+         """The Super begins. A button shows the last skill it was given, so the fire button now has its attack."""
+         self.form, self.until = new, time.monotonic() + new["keepEnergy"]
++        if new["skillID"] == SUPER and self.session.characters.role == "h113":
++            self.osiris.enter()
+         full = float(new["maxEnergy"])
+         self.set("Slot_slotData", SUPER_ENERGY, value={
+@@ -248,4 +305,5 @@
+     def tick(self, now):
+         """Ten times a second."""
++        self.osiris.tick(now)
+         for enemy, (until, again, cost, skill) in list(self.fires.items()):
+             if self.session.monsters.get(enemy, 0) <= 0:  # the client puts out the fires of the dead
+@@ -268,4 +326,6 @@
+         if self.form:
+             old, self.form, self.leaving = self.form, None, False
++            if old["skillID"] == SUPER and self.session.characters.role == "h113":
++                self.osiris.leave()
+             self.blows.clear()
+             self.session.entity_call("SuperAbility.ExitTransformServer", old["TransformID"], eid=self.session.avatar_id)
+--- a/server_hand23/artifacts.py
++++ b/server_hand23/artifacts.py
+@@ -153,4 +153,7 @@
+         """The player is another character now, or this one wears something else."""
+         session = self.session
++        if session.characters.role == 'h113':
++            session.abilities.osiris.contracts.changed()
++            session.abilities.osiris.astral25.changed()
+         session.set_props(session.avatar_id, {**self.props(), **session.combat.grow()})
+ 
+--- a/server_hand23/characters.py
++++ b/server_hand23/characters.py
+@@ -9,4 +9,5 @@
+ import combat
+ import gate
++import look36
+ import rewards
+ 
+@@ -17,5 +18,5 @@
+ def everybody():
+     """The characters of the game: role -> RoleData. (The others are for a trial or a mission, or were never finished.)"""
+-    return {role: data for role, data in combat.table("RoleData").items() if role[0] == "h" and data.get("isFormal")} or {WOLF: {}}
++    return {role: data for role, data in combat.table("RoleData").items() if role in ('h113', 'h114') or (role[0] == "h" and data.get("isFormal"))} or {WOLF: {}}
+ 
+ 
+@@ -45,4 +46,5 @@
+         self.session = session
+         self.role = WOLF  # who he is now
++        self.ghost36 = None
+         self.equips = {}  # role -> {slot: uid of the weapon}
+ 
+@@ -63,8 +65,11 @@
+         props = {**face, **({} if alone else unpack(avatar.get("kept", {}))), **self.looks(), "Backpack_weaponData": {}, "Role_roleData": {}}
+         for each in [role] if alone else {role: None, **everybody()}:
+-            gear = gate.loadout(roleid, int(each[1:]))
++            row = everybody().get(each, {})
++            ids = [row["Slot1Weapon"],row["Slot2Weapon"]] if each=="h113" else ()
++            gear = gate.loadout(roleid, int(each[1:]), ids, labrole=each)
+             gear["Role_roleData"][each].update(unpack(avatar.get("roles", {}).get(each, {})))
+             for name in ("Backpack_weaponData", "Role_roleData"):
+                 props[name].update(gear[name])
++        self.ghost36 = look36.login(props, role, avatar, combat.table)
+         return props
+ 
+@@ -92,10 +97,19 @@
+     def take(self, role):
+         """The player is somebody else from now on."""
+-        session, me = self.session, self.session.avatar_id
++        session, me, previous = self.session, self.session.avatar_id, self.role
+         if role == self.role or role not in self.equips:
+             return
++        if getattr(session,'training',None) and session.training.active():
++            session.training.zero()
++        # Clean up on the old hero, before any equipment or roster change.
++        if self.role=='h113':
++            session.abilities.osiris.eye27.stop(time.monotonic(),True)
+         session.abilities.leave()
+         session.set_props(me, {"Role_preSwitchRoleID": role})
+         self.role = session.avatar["role"] = role
++        import body16_display
++        body16_display.publish(role)
++        import cn113
++        cn113.orb_look(session)
+         gate.DB.save()
+         weapons = self.wear()
+@@ -111,4 +125,5 @@
+         session.artifacts.become()
+         session.sparrow.show()
++        look36.switch(session, self.ghost36, previous, role)
+         session.set_props(me, self.looks())
+         session.entity_call("Reliquary.ReliquarySwitchFinish", int(role[1:]), eid=me)
+--- a/server_hand23/combat.py
++++ b/server_hand23/combat.py
+@@ -238,4 +238,7 @@
+         """CombatSceneData, how hard this place is; the client asks for it too (combatSceneId of each enemy)."""
+         dungeon = table("DungeonData").get(str(self.session.dungeon), {}) if self.session.dungeon else {}
++        training=getattr(self.session,'training',None)
++        if training and training.active() and training.scene:
++            return training.scene
+         return self.session.strikes.scene or dungeon.get("combatSceneId") or SCENES.get(self.session.spaceno // 100, "default")
+ 
+@@ -244,4 +247,7 @@
+         """Of the enemies: in the open world that of the player (ours). A strike or a mission has a certain one, or that of the player as far
+         as it allows it (CombatSceneData)."""
++        training=getattr(self.session,'training',None)
++        if training and training.active() and training.scene:
++            return training.level
+         mine, scene = self.session.avatar.get("teamLevel", 1), table("CombatSceneData").get(self.scene, {})
+         if not self.session.dungeon:
+@@ -275,4 +281,7 @@
+                      "shield": (shield + more.get("addShield", 0)) * (1 + self.bonuses[artifacts.SHIELD])}
+         self.life = {name: min(self.life.get(name, most), most) for name, most in self.full.items()}
++        if getattr(self, '_light23', 0.):
++            import light23
++            light23.clamp(self)
+         # finalValue: without it the client divides by 0 when the health changes
+         return {**self.life, "maxhp": hp, "maxshield": shield, "finalValue": {"maxHP": self.full["hp"], "maxShield": self.full["shield"]}}
+@@ -440,13 +449,24 @@
+             return
+         self.hurt, damage = now, damage * self.session.abilities.guard * (self.toughness(enemy) if enemy else 1.0)
++        if getattr(self, '_light23', 0.):
++            import light23
++            damage = light23.absorb(self, now, damage, SHIELD_RATE)
++            if damage <= 0.:
++                return
+         caught = min(self.life["shield"], damage * SHIELD_RATE)
+         left = damage - caught / SHIELD_RATE
+-        self.session.strikes.counts[TAKEN] += caught + min(self.life["hp"], left * HEALTH_RATE)
+-        self.show(shield=self.life["shield"] - caught, hp=max(0.0, self.life["hp"] - left * HEALTH_RATE))
++        before = self.life["hp"]
++        self.session.strikes.counts[TAKEN] += caught + min(before, left * HEALTH_RATE)
++        self.show(shield=self.life["shield"] - caught, hp=max(0.0, before - left * HEALTH_RATE))
+         if self.life["hp"] <= 0:
+             # back to the last checkpoint of the mission, or to where no enemy saw him
+             self.die(enemy and (enemy, skill), self.session.back or (self.session.enemies.safe, self.session.yaw))
+-
+-    def strength(self, mine, explosion, prefab_id, hit, share=1.0):
++        elif (caught > 0 or before > self.life["hp"]) and getattr(getattr(self.session, "characters", None), "role", None) == "h113":
++            # Only a nonlethal loss of base life can prime VV.
++            respond = getattr(getattr(self.session.abilities, "osiris", None), "on_wound21", None)
++            if respond is not None:
++                respond(before - self.life["hp"], caught, now)
++
++    def strength(self, mine, explosion, prefab_id, hit, share=1.0, force_weak=False):
+         """What a hit of the player's weapon costs an enemy, and whether it was a precise one. mine: the weapon's record; share: of a
+         blow with a sword."""
+@@ -454,5 +474,7 @@
+         kind = artifacts.POWER if self.session.slot == "energy" else artifacts.PRIMARY
+         part, away = hit.get(KEY_HIT_PART), math.dist(self.session.position, hit.get(KEY_HIT_POS) or self.session.position)
+-        weak = not explosion and any(part == name or part in spot["activeBoneList"] for name, spot in weak_spots(prefab_id).items() if spot["isWeak"])
++        weak = not explosion and (force_weak or any(
++            part == name or part in spot["activeBoneList"]
++            for name, spot in weak_spots(prefab_id).items() if spot["isWeak"]))
+         grown = (better(mine) * share * self.force(table("WeaponData").get(mine["weaponID"], {}).get("elementType"), kind)
+                  * (1 + self.session.weaponry.extra(mine, prefab_id, away, weak, explosion)))
+--- a/server_hand23/draws.py
++++ b/server_hand23/draws.py
+@@ -16,4 +16,5 @@
+ 
+ import characters
++import draw113_36
+ import gate
+ import relics
+@@ -29,4 +30,5 @@
+ CHEAPER, DISCOUNT = 5, 0.8  # a new player gets ten draws for the price of eight, so many times (The Rising Lights)
+ CHOICE = 180  # after so many draws from The Rising Lights the player can choose a mythic character
++CHARACTER = 430  # character item, distinct from its talent crystal
+ HISTORY = 200  # so many draws of a pool are in DRAW HISTORY
+ 
+@@ -42,18 +44,43 @@
+ 
+ 
++def choices(pool):
++    """The mythic characters that the player can choose from in this pool. Most pools have none: theirs is given."""
++    data = rewards.entry("GachaPoolData", pool)
++    return data.get("optionalRoleList", []) if data.get("isOptional") else []
++
++
++def kept():
++    """The pool that never closes: the one where the player chooses, unless DRGATE_DRAWS asks for others."""
++    timed = {pool: data for pool, data in pools().items() if rewards.entry("ScheduleData", data.get("scheduleID"))}
++    wanted = os.environ.get("DRGATE_DRAWS")
++    if wanted == "weekly" or wanted and wanted.isdigit() and int(wanted) in timed:
++        return None
++    return next((pool for pool in sorted(timed) if choices(pool)), None)
++
++
+ def clock():
+     """How far the clock of the draws is from ours (System_systemTimeOffsets: each part of the game can have its own time).
+-    The last character with a limited time goes on December 24, 2026. From then on we let them come back, each for a week
+-    and in the same order. DRGATE_DRAWS=1005: this pool, a week before its end."""
+-    ends, now = {}, time.time()
++    The client takes the times of all pools from this one clock. We keep it in the first week of the pool where the player
++    chooses the character, so that this one never closes; no other pool with a limited time is open then.
++    DRGATE_DRAWS=1005: this pool, a week before its end. DRGATE_DRAWS=weekly (also without a pool to choose in): the
++    pools as they come, and after the last one they come back, each for a week and in the same order."""
++    starts, ends, now, wanted = {}, {}, time.time(), os.environ.get("DRGATE_DRAWS")
+     for pool, data in pools().items():
+         if schedule := rewards.entry("ScheduleData", data.get("scheduleID")):  # "[GT]2026-12-24 04:00:00" (UTC-8)
+-            ends[pool] = datetime.datetime.fromisoformat(schedule["endTime"][4:] + "-08:00").timestamp()
++            starts[pool], ends[pool] = (datetime.datetime.fromisoformat(schedule[name][4:] + "-08:00").timestamp() for name in ("startTime", "endTime"))
+     if not ends:
+         return 0
+-    order, wanted = sorted(ends, key=ends.get), int(os.environ.get("DRGATE_DRAWS") or 0)
++    order = sorted(ends, key=ends.get)
+     week, into = divmod(now - ends[order[-1]], WEEK)
+-    if wanted in ends:
+-        return int(ends[wanted] - WEEK - now)
++    if wanted and wanted.isdigit() and int(wanted) in ends:
++        return int(ends[int(wanted)] - WEEK - now)
++    if free := kept():
++        # CN pool 1003 closes three hours after 1012 opens. Keep the local
++        # date inside the part of week one where only the optional pool runs.
++        start, end = starts[free], min(ends[free], starts[free] + WEEK)
++        occupied = [ends[p] for p in starts if starts[p] < start < ends[p] < end]
++        if occupied:
++            start = max(occupied) + 1
++        return int(start + into % (end - start) - now)
+     return int(ends[order[int(week) % len(order)]] - WEEK + into - now) if week >= 0 else 0
+ 
+@@ -83,4 +110,5 @@
+                 "Gacha_treasureCardWeightData": {card: numbers(parts) for card, parts in numbers(state.get("parts", {})).items()},
+                 "Gacha_cardRewardData": numbers(state.get("cards", {})), "Gacha_poolCollectReward": numbers(state.get("pools", {})),
++                "Gacha_optionalSelections": {pool: role for pool in pools() if (role := self.chosen(pool))},
+                 **self.counts()}
+ 
+@@ -130,8 +158,34 @@
+         return (rewards.entry("ItemData", item).get("clsParam") or {}).get("roleID")
+ 
++    def chosen(self, pool):
++        """The mythic character that the player has chosen for a pool, if he can choose there and has done it."""
++        role = self.state.get("roles", {}).get(str(pool))
++        return role if role in choices(pool) else None
++
++    def select(self, pool, role):
++        """He chooses one, or another one later. What he has drawn since the last mythic character still counts."""
++        if type(pool) is int and role in choices(pool):
++            self.state.setdefault("roles", {})[str(pool)] = role
++            self.session.set_attr(self.session.avatar_id, ["Gacha_optionalSelections", pool], role)
++            gate.DB.save()
++
++    def item(self, pool, thing):
++        """The item of a card, or of a thing in a random pack. Those with isDynamic... are for the character that the player has chosen."""
++        if not (thing.get("isDynamicRole") or thing.get("isDynamicFragment")):
++            return thing.get("itemID", 0)
++        role, found = self.chosen(pool), None
++        if role and thing.get("isDynamicRole"):
++            found = rewards.entry("RoleData", role).get("roleItem")
++            if not found or self.role(found) != role:
++                found = next((item for item, data in gate.game_table("ItemData").items()
++                              if data.get("itemType") == CHARACTER and data.get("clsParam", {}).get("roleID") == role), None)
++        elif role and thing.get("isDynamicFragment"):
++            found = next((item for item, data in gate.game_table("RoleFragmentData").items() if data.get("roleId") == role), None)
++        return int(found or thing.get("itemID", 0))
++
+     def draw(self, pool, multi, leaves=0):
+         """The player draws one card or ten. leaves: Lumia Leaves for the charms that he does not have."""
+         session, data, times = self.session, pools().get(pool), DECK if multi else 1
+-        deck = data and self.deck(pool)  # there have to be cards before he pays
++        deck = data and (not choices(pool) or self.chosen(pool)) and self.deck(pool)
+         if not deck or not self.pay(data, times, leaves):
+             session.log(f"cannot draw {times} x from pool {pool}")
+@@ -147,7 +201,7 @@
+                 deck.update(cards=deck["next"], drawn=[], next=[])
+             drawn.append(key)
+-            item, number = cards(pool)[key].get("itemID"), cards(pool)[key]["itemNum"]
++            item, number = self.item(pool, cards(pool)[key]), cards(pool)[key]["itemNum"]
+             if pack := cards(pool)[key].get("randomItem"):
+-                item, number = self.unpack(pack)
++                item, number = self.unpack(pool, pack)
+                 result[PACKS][n] = [pack, item, number]
+             if self.role(item):
+@@ -164,6 +218,9 @@
+             history.append(f"{now}_{item}_{number}")
+             if mythic := self.mythic(pool, data["type"]):
+-                item = cards(pool)[mythic]["itemID"]
+-                result[MYTHICS][n], result[FOR_MYTHIC][n] = mythic, self.again(item, 36)
++                item = self.item(pool, cards(pool)[mythic])
++                # Delivery is batched. When the same ten-draw contains several
++                # copies, count earned h113 crystals still waiting to be added.
++                pending = found[draw113_36.CRYSTAL, None] if item == draw113_36.SELF else 0
++                result[MYTHICS][n], result[FOR_MYTHIC][n] = mythic, self.again(item, 36, pending)
+                 history.append(f"{now}_{item}_1")
+             for things in (result[FOR_CARD][n], result[FOR_MYTHIC].get(n, {})):
+@@ -216,12 +273,12 @@
+         return random.choice([key for key, card in cards(pool).items() if card["tier"] == MYTHIC])
+ 
+-    def again(self, item, energy):
++    def again(self, item, energy, pending=0):
+         """Everybody has all characters. For another one he gets the character's Light Crystal, as long as the Talent Tree can use
+         it, and Fortuna Crystals (18 for a legendary one in the recording; 36 for a mythic one is our guess)."""
+         role = self.role(item)
+-        useful = role in characters.everybody() and relics.crystal(role) and self.session.relics.wanted(role) > 0
++        useful = role in characters.everybody() and relics.crystal(role) and self.session.relics.wanted(role) > pending
+         return {**({relics.crystal(role): 1} if useful else {}), FORTUNA_CRYSTAL: energy}
+ 
+-    def unpack(self, pack):
++    def unpack(self, pool, pack):
+         """What is in a random pack: (item, number)."""
+         weights = rewards.entry("GachaRandomGridWeight", pack)["tierWeights"]
+@@ -231,5 +288,5 @@
+         tier = random.choices(tiers, [weights[str(tier)] for tier in tiers])[0]
+         thing = random.choice([thing for thing in found if thing["tier"] == tier])
+-        return thing["itemID"], thing["itemNum"]
++        return self.item(pool, thing), thing["itemNum"]
+ 
+     def part(self, card):
+--- a/server_hand23/drserver.py
++++ b/server_hand23/drserver.py
+@@ -20,4 +20,16 @@
+ import subprocess
+ import sys
++
++# V16 independent practice server. No nonlocal listeners, outbound connections or DNS.
++def only_local(event, args):
++    if event in ('socket.bind','socket.connect','socket.sendto','socket.sendmsg','socket.getaddrinfo'):
++        addr = args[0] if event=='socket.getaddrinfo' else args[-1]
++        host = addr[0] if isinstance(addr, tuple) and addr else addr
++        if host not in ('127.0.0.1','::1'):
++            raise PermissionError("V16 server accepts only numeric localhost endpoints")
++    if event in ('socket.gethostbyname','socket.gethostbyaddr','socket.getnameinfo'):
++        raise PermissionError("V16 server disables remote name resolution")
++sys.addaudithook(only_local)
++print('V16 private server, numeric loopback only',flush=True)
+ 
+ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script folder out
+--- a/server_hand23/enemies.py
++++ b/server_hand23/enemies.py
+@@ -170,4 +170,6 @@
+     def __init__(self, session):
+         self.session, self.groups = session, []
++        self.lanes21 = None
++        self.practice113 = False
+         self.ground, self.trail = ground.Ground(), collections.deque(maxlen=int(LAG / STEP))  # where the player was a moment ago
+         self.safe = None  # where no enemy saw the player the last time
+@@ -176,4 +178,13 @@
+     def leave(self):
+         """The player travels. The client drops the enemies by itself."""
++        if self.lanes21 is not None:
++            self.lanes21.finish()
++            self.lanes21 = None
++        # A normal transition clears the hall before the space changes. Drop
++        # any remaining range actors if a transition skipped that step.
++        for group in self.groups:
++            if group.name == "training":
++                self.remove(group)
++        self.practice113 = False
+         self.groups, self.shown, self.ground = [], {}, ground.Ground()
+         self.trail.clear()
+@@ -181,4 +192,20 @@
+     def arrive(self):
+         self.since, self.safe = time.monotonic(), self.session.position
++        # Re-entering either V21 practice profile keeps the previously
++        # selected role. A fresh lane is needed for all 24 of them.
++        dedicated = (os.environ.get("H113_VARIANT") in ("full", "growth") and
++                     os.environ.get("DRGATE_OSIRIS") == "1" and
++                     os.environ.get("DRGATE_QUEST_QA") == "1")
++        self.practice113 = (os.environ.get("DRGATE_OSIRIS_RANGE") == "1" and
++                            self.session.spaceno == 100201 and
++                            (dedicated or os.environ.get("TAN_CASE") == "pair" or
++                             self.session.characters.role == "h113" or
++                             (os.environ.get("DRGATE_QUEST_QA") == "1" and self.session.characters.role in ("h104","t104"))))
++        self.lanes21 = None
++        if self.practice113:
++            import arena21
++            self.groups.clear()
++            self.lanes21 = arena21.practice(self)
++            return
+         self.groups += level_groups(self.session.spaceno) if combat.table("BasePrefab/MonsterPrefab") else []
+         if os.environ.get("DRGATE_LEVELS") == "1":
+@@ -253,4 +280,6 @@
+ 
+     def create(self, group, arrival=None):
++        hall = getattr(self.session, "training", None) if group.name == "training" else None
++        config = hall.config if hall is not None and hall.active() else {}
+         n = len(group.prefabs)
+         for i, prefab_id in enumerate(group.prefabs):
+@@ -264,5 +293,5 @@
+                 self.ground.learn([x, y, z], [x + 3 * math.sin(math.radians(turn)), y, z + 3 * math.cos(math.radians(turn))], 1)
+             enemy = self.enemy(prefab_id, arrival[0][BORN_FROM] if arrival else [x, y, z], group.yaw,
+-                               combat.health(prefab_id, self.session.combat.scene, self.session.combat.level),
++                               config.get("hp") or combat.health(prefab_id, self.session.combat.scene, self.session.combat.level),
+                                CAMPS.get(prefab["Property"].get("race"), 3), **group.props)
+             enemy.arrival = arrival and ({**arrival[0], BORN_TO: [x, y, z]}, arrival[1])
+@@ -270,5 +299,8 @@
+ 
+     def remove(self, group):
++        hall = getattr(self.session, "training", None) if group.name == "training" else None
+         for e in group.members:
++            if hall is not None:
++                hall.targets.discard(e.eid)
+             self.session.remove_entity(e.eid)
+         group.members, group.alert = [], False
+@@ -348,8 +380,28 @@
+                 e.wait = time.monotonic() + random.uniform(*(HASTE if e.blade and not e.gun else REST))
+ 
++    def practice_position(self, info):
++        self.session.call("update_aoi_info", gate.pb_field(1, info), quiet=True)
++
+     def tick(self):
+         """Ten times a second."""
+         player, now, moved = self.session.position, time.monotonic(), []
+         if player is None:
++            return
++        if self.practice113:
++            if self.lanes21 is not None:
++                self.lanes21.tick(now, player)
++                return
++            # Only the practice launcher uses stationary PvE targets. Both still
++            # need native collision reports and use the ordinary combat HP path.
++            if self.session.arrived and not self.groups and now - self.since > 1.2:
++                x,y,z = player
++                self.add("Common_Fallen_Captain_Rifle_Head", [x-.27, y, z+4.15], 180., 20000000.)
++                self.session.log("h113 practice single stationary target hp=20000000")
++                player = self.session
++                self.session.log(f"h113 fixture team={player.relics.team_level} role={player.characters.role} "
++                                   f"q={player.relics.levels[player.characters.role].get(21,0)} attack={player.combat.skill} "
++                                 f"bonuses={dict(player.combat.bonuses)} more={player.combat.more} "
++                                   f"worn={player.artifacts.props(player.characters.role)} "
++                                 f"skilled={player.combat.skilled('activeSkill_1')}")
+             return
+         if not self.session.arrived:
+@@ -376,4 +428,8 @@
+                 self.create(group)
+             alive = [e for e in group.members if self.session.monsters[e.eid] > 0]
++            # Spawn, State.SyncStateData and death cleanup still run. Stationary
++            # training groups never start perception, patrol or attack states.
++            if group.name == "training" and alive and self._fixed_target(alive[0].eid):
++                continue
+             for e in alive:
+                 # The client forgets a player who is farther away than an enemy sees, and does not say so. The 10 metres are
+@@ -493,6 +549,12 @@
+         return math.dist(to, enemy.home) < LEASH
+ 
++    def _fixed_target(self, eid):
++        hall = getattr(self.session, "training", None)
++        return hall is not None and eid in hall.targets and hall.active() and hall.config["still"]
++
+     def moved(self, eid, pos):
+         """An animation has moved an enemy, such as the leap of a blow: the client says where it is now."""
++        if self._fixed_target(eid):
++            return
+         if enemy := self.find(eid):
+             enemy.pos = self.session.places[eid] = pos
+@@ -502,4 +564,6 @@
+     def put(self, enemy, pos):
+         """A skill has taken an enemy to another place."""
++        if self._fixed_target(enemy.eid):
++            return
+         enemy.home = enemy.pos = self.session.places[enemy.eid] = list(pos)
+         info = position_info(self.session.guids[enemy.eid], enemy.pos, enemy.yaw, 0.0)
+@@ -508,5 +572,6 @@
+     def advance(self, enemy, alert):
+         """One step on its way; returns the PositionInfo."""
+-        left, speed = enemy.speed * STEP, enemy.speed
++        speed = enemy.speed * self.session.abilities.osiris.move_factor(enemy.eid)
++        left = speed * STEP
+         while enemy.way and left > 0:
+             to = enemy.way[0]
+--- a/server_hand23/gate.py
++++ b/server_hand23/gate.py
+@@ -31,4 +31,7 @@
+ import time
+ import json
++import tan_flow
++import cn113
++import growth
+ import math
+ from compression import zstd
+@@ -46,4 +49,5 @@
+ import handbook
+ import haven
++import training
+ import missions
+ import mpack
+@@ -265,5 +269,5 @@
+ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, strikes.Handlers, football.Handlers, haven.Handlers,
+                   bounties.Handlers, fishing.Handlers, sparrow.Handlers, races.Handlers, relics.Handlers, artifacts.Handlers,
+-                  weaponry.Handlers):
++                  weaponry.Handlers, training.Handlers):
+     def __init__(self, proto, addr, prefix):
+         self.proto, self.addr, self.prefix = proto, addr, prefix
+@@ -303,4 +307,5 @@
+         self.football = football.Football(self)
+         self.haven = haven.Haven(self)
++        self.training = training.Training(self)
+         self.bounties = bounties.Bounties(self)
+         self.fishing = fishing.Fishing(self)
+@@ -524,11 +529,19 @@
+             self.log(f"<- {eid.decode(errors='replace')}.{name}({', '.join(repr(a)[:LOG_ARG] for a in args)})"
+                      + (f" other fields {extra}" if extra else ""))
++        if os.environ.get('H113_TALENTS40') == '1':
++            # A remote visual is never allowed to author attacks or movement.
++            if eid and eid == getattr(self,'echo40_visual_eid',None) and name!='State.GetStateDataFromClient':
++                return
++            if name.startswith('State.'):
++                from motion40 import state40
++                if state40(self,eid,name,args):return
+         handler = getattr(self, "cs_" + name.replace(".", "__"), None)  # "Comp.Method" -> cs_Comp__Method
+         if handler:
+-            handler(eid, *args)
++            growth.dispatch(self,handler,name,eid,args)
+ 
+     def entity_call(self, name, *args, eid=None):
+         """Call a method of a client entity (IGateClient.entity_method, AreaMessage MT_GAME_CLIENT)."""
+         eid = eid or self.entity_id
++        args=growth.client_args(self,name,args)
+         RPC_NAMES.setdefault(rpc_index(name), name)
+         body = (pb_field(1, eid) + pb_field(2, self.guids[eid]) + pb_field(3, pb_field(2, zigzag(rpc_index(name)))) +
+@@ -573,7 +586,8 @@
+             role = characters.WOLF if mission else avatar.get("role", characters.WOLF)
+             if os.environ.get("DRGATE_RELIQUARY"):
+-                role = "h" + os.environ["DRGATE_RELIQUARY"]
++                role = avatar.get("role") if growth.PROJECT and avatar.get("role") in characters.everybody() else "h104"
+             # Role_roleID, Role_roleData: without them Ghost -> Characters fails in
+             # CharacterListUI.UpdateCurRoleReliquaryRedDot (roleID '')
++            growth.provision(avatar)
+             props = {**self.characters.props(roleid, role, alone=mission), "name": avatar.get("name", ""),
+                      "uid": int(roleid), "aid": 1, "voice": avatar.get("voice", 0),
+@@ -628,4 +642,7 @@
+             # DRGATE_PROPS: extra or replaced properties as a JSON object, for experiments
+             props.update(json.loads(os.environ.get("DRGATE_PROPS") or "{}"))
++            import panel10
++            panel10.login(self,props)
++            growth.init_display(self,props)
+             self.avatar_id = self.area_create(os.environ.get("DRGATE_AVATAR_CLASS", "PlayerAvatar"), props, eid)
+             self.shops.open()
+@@ -634,4 +651,6 @@
+                 reached = avatar.get("prologue_step")
+                 self.enter_dungeon(PROLOGUE_M1, prologue.STORY[prologue.checkpoint(reached)]["back"] if reached else None)
++            elif spaceno == training.SPACE:
++                self.training.enter()
+             elif spaceno:
+                 self.enter_space(spaceno, SPAWN, 0.0)
+@@ -655,4 +674,7 @@
+         space, or elsewhere in the same one."""
+         out = bool(self.race.data) or bool(ex_data and ex_data.get("isMatchEnter"))
++        if self.training.active():
++            self.training.clear()
++        self.training.leave()
+         self.spaceno, self.space_id, self.arrived, self.settled = spaceno, base64.b64encode(object_id()).decode(), False, False
+         self.position, self.in_space = tuple(position), {}  # the client only tells it when the player moves
+@@ -790,4 +812,5 @@
+         self.football.arrive()
+         self.haven.arrive()
++        self.training.arrive()
+         self.fishing.arrive()
+         self.conditions.arrive()
+@@ -861,4 +884,5 @@
+         elif not self.beginner:  # nobody has a weapon in his hands in Haven; in the mission, back at a checkpoint, he keeps them
+             self.ammo = {}
++        self.training.ready23()
+         # DRGATE_CALLS: [[method, args...], ...] sent to the player once it is in the place, for experiments
+         for name, *args in json.loads(os.environ.get("DRGATE_CALLS") or "[]"):
+@@ -870,5 +894,9 @@
+     def cs_Role__SwitchRole(self, eid, role, *rest):
+         """CHARACTERS -> SELECT."""
+-        self.characters.take(role)
++        import panel10
++        panel10.select(self,role)
++
++    def cs_Role__ChangeRoleIsNewFlag(self, eid, role, *rest):
++        tan_flow.record(self,"seen",selected=role)
+ 
+     def cs_State__GetStateDataFromClient(self, eid, who, *rest):
+@@ -922,4 +950,7 @@
+         self.rewards.use(item, number, how or {})
+ 
++    def cs_Gacha__SetOptionalRole(self, eid, pool, role, *rest):
++        self.draws.select(pool, role)
++
+     def cs_Gacha__StartGacha(self, eid, pool, multi, *rest):
+         self.draws.draw(pool, multi)
+@@ -964,4 +995,5 @@
+         self.football.use(eid)
+         self.haven.use(eid)
++        self.training.use(eid,choice)
+         self.quests.use(eid, choice)
+ 
+@@ -1124,5 +1156,5 @@
+         (custom_property_notify), which those of the property do not (PropItem.path). In a map, the field is a key,
+         which can be new, and None deletes it."""
+-        *path, name = path
++        *path, name = growth.view_path(self,path)
+         item = prop_field(value, name, element=False) + b"".join(pb_field(6, prop_value(p)) for p in path)
+         if value is None:
+@@ -1172,4 +1204,5 @@
+         # client's native argument conversion (ConvertError ... [OnLogin]).
+         self.entity_call("OnLogin", "local", "local", 1)
++        cn113.register(self)
+         DB.offer_character()
+         self.entity_call("GameDBAvatarsRet", DB.avatars(), "local")
+@@ -1308,5 +1341,5 @@
+ 
+ 
+-def loadout(roleid, reliquary, ids=()):
++def loadout(roleid, reliquary, ids=(), labrole=None):
+     """The role and its two weapons, for the character screen (Ghost -> CHARACTERS).
+     Role_roleData[roleId].equips and Equip_weaponUid map a slot (UConst.EQUIP_SLOT_KINETIC "kinetic",
+@@ -1314,5 +1347,5 @@
+     The weapons are the role's own in RoleData ("h" + reliquary: Slot1Weapon, Slot2Weapon), or else those
+     of its trial version ("g" + reliquary), unless given (ids)."""
+-    role, now = f"h{reliquary}", int(time.time())
++    role, now = labrole or f"h{reliquary}", int(time.time())
+     roles = game_table("RoleData")
+     for key in (f"h{reliquary}", f"g{reliquary}"):
+@@ -1433,5 +1466,5 @@
+         return {}
+     with open(path, encoding="utf-8") as f:
+-        return json.load(f)
++        return cn113.local_table(name,json.load(f))
+ 
+ 
+@@ -1579,4 +1612,5 @@
+                     s.enemies.tick()
+                     s.strikes.tick(time.monotonic())
++                    s.training.tick(time.monotonic())
+                     s.race.tick(time.monotonic())
+                     s.combat.tick(time.monotonic())
+@@ -1585,4 +1619,5 @@
+                     s.fishing.tick(time.monotonic())
+                     s.sparrow.tick(time.monotonic())
++                    tan_flow.ready(s)
+                 except Exception as e:  # keep the emulator running
+                     s.log(f"enemies: error {type(e).__name__}: {e}")
+--- a/server_hand23/prologue.py
++++ b/server_hand23/prologue.py
+@@ -21,4 +21,5 @@
+ import missions
+ import strikes
++from summons import SKILL_DAMAGE
+ import unsheathed
+ from missions import some
+@@ -218,5 +219,10 @@
+         rate = full / ({FLAMES_SKILL: FLAMES_COOLDOWN, JUMP_SKILL: JUMP_COOLDOWN}.get(skill) or abilities.number(conf.get("cd")) or math.inf)
+         data[skill] = {"skillID": skill, "enable": True, "button": buttons.get(skill, conf.get("buttonEnum", 0)), "servercid": 0, "cid": 0, "args": {}}
+-        slots[kind] = {"fireType": kind, "skillID": skill if learnt else 0, "curEnergy": full, "maxEnergy": full,
++        initial = full
++        if skill == abilities.PASSIVE and kind == 90:
++            initial, rate = abilities.INITIAL, 0.
++        elif skill == abilities.MASTERY and kind == 95:
++            initial, rate = 0., 0.
++        slots[kind] = {"fireType": kind, "skillID": skill if learnt else 0, "curEnergy": initial, "maxEnergy": full,
+                        "useEnergy": float(conf.get("useEnergy", 0)), "rateData": {"base": {"rate": rate, "endTime": -1.0}}, "refreshTime": 0.0,
+                        "disable": False, "forbid": False, "stopRecover": False}
+@@ -289,4 +295,5 @@
+     def begin_mission(self, dungeon):
+         """The player is on the way to another place. dungeon: DungeonData key, None in the open world."""
++        self.abilities.osiris.reset()
+         before, self.mission, self.step = self.mission, dungeon if story_of(dungeon) else None, -1
+         if self.mission or before and not dungeon:  # else the client goes on showing the quest, not the objectives of the mission
+@@ -698,4 +705,8 @@
+         number of the last shot (<< 10): the client counts by itself and is ahead, so it leaves out older news. After a
+         reload they are negative. ammoNum: those in reserve."""
++        # The Eye also transfers rounds from reserve between shots. Replenish
++        # here so both paths use one authoritative ammo update per shot.
++        if practice := getattr(self, "training", None):
++            practice.maintain_primary(slot, magazine)
+         uid, _, loaded, reserve = self.ammo[slot]
+         self.set_attr(self.avatar_id, ["Backpack_weaponData", uid, "bulletNumMask"], -loaded if reloaded else self.shot << 10 | loaded)
+@@ -710,4 +721,7 @@
+     def cs_Weapon__OnReloadEnd(self, eid, slot, *rest):
+         if slot in self.ammo:
++            # An old, already depleted range weapon can still complete its first reload.
++            if practice := getattr(self, "training", None):
++                practice.maintain_primary(slot, magazine)
+             _, weapon, loaded, reserve = self.ammo[slot]
+             taken = min(magazine(weapon)[0] - loaded, reserve)
+@@ -764,8 +778,27 @@
+             if command == CMD_START and data.get(KEY_SKILL) == FLAMES_SKILL:
+                 self.unfreeze()
++            osiris = self.abilities.osiris if not self.beginner and self.characters.role == 'h113' else None
++            orb_owner = getattr(self.abilities,'osiris',None)
++            if (orb_owner is not None and command in (CMD_START,CMD_EFFECT,CMD_HIT)
++                    and orb_owner.stale_flare23(command,data.get(KEY_ID),osiris is orb_owner)):
++                continue
++            repeated27=False
++            if osiris:
++                osiris.eye27.tick(time.monotonic())
++                repeated27=(command==CMD_SKILL and KEY_SHOT in data and
++                            (data.get(KEY_ID),data.get(KEY_SHOT)) in osiris._rounds24)
++            if command == CMD_START and osiris:
++                skill = data.get(KEY_SKILL)
++                action = osiris.resolve(skill, data.get(KEY_ID))
++                if action is None and skill is not None:
++                    continue
++                if skill != action:
++                    data = {**data, KEY_SKILL: action}
+             if command == CMD_START and data.get(KEY_SKILL) != JUMP_SKILL:
+                 self.abilities.cast(data.get(KEY_SKILL), data.get(KEY_ID))
+             if command == CMD_EFFECT:
+                 self.abilities.spell(data)
++            if osiris:
++                osiris.event(command, data)
+             if self.beginner and command == CMD_START and data.get(KEY_SKILL) == MELEE_SKILL and self.position:
+                 self.strike(self.position, (0.0, 0.0, 0.0), 0.0, FIST_REACH, FIST_DAMAGE, 1)
+@@ -775,6 +808,10 @@
+                 self.grenades.add(data.get(KEY_ID))
+             if command == CMD_SKILL and KEY_SHOT in data and self.slot in self.ammo:
++                if repeated27:continue
+                 self.shot = data[KEY_SHOT]
+                 self.ammo[self.slot][2] = max(0, self.ammo[self.slot][2] - 1)
++                if osiris:
++                    import guneye27
++                    guneye27.refill(osiris,time.monotonic())
+                 self.show_ammo(self.slot)
+             if command == CMD_HIT:
+@@ -782,17 +819,55 @@
+                 for hit in hits_in(data):
+                     monster = hit[KEY_TARGET_ID].encode()
++                    training=getattr(self,'training',None)
++                    if training and monster in training.balls and training.active():
++                        if osiris and osiris.hit(data.get(KEY_ID),monster,hit):
++                            continue
++                        _,weapon,*_=self.ammo.get(self.slot,(None,None))
++                        def crack(prefab):
++                            uid=self.ammo[self.slot][0]
++                            return self.combat.strength(self.weapons.get(uid,{"weaponID":weapon}),grenade,prefab,hit)[0]
++                        training.hit(monster,crack if weapon and data.get(KEY_ID) not in self.abilities.spells else None,
++                                     hit.get(KEY_HIT_POS))
++                        continue
+                     if self.beginner:  # there the sword and the fist are a strike
+                         if data.get(KEY_ID) not in self.abilities.spells:
+                             self.shoot(monster, hit, grenade)
+                     else:
++                        if osiris and osiris.hit(data.get(KEY_ID), monster, hit):
++                            continue
+                         share = self.abilities.hit(data.get(KEY_ID), monster, hit)
+                         if share:
+-                            self.shoot(monster, hit, grenade, share)
+-
+-    def shoot(self, monster, hit, grenade, share=1.0):
++                            trigger = osiris and not grenade and osiris.gun_hit(data.get(KEY_ID), monster)
++                            marked=force=False
++                            if trigger:
++                                import guneye27
++                                hit,marked,force=guneye27.classify(osiris,monster,hit,time.monotonic())
++                            result = self.shoot(monster, hit, grenade, share, force, bool(trigger))
++                            if trigger and result:
++                                precise, credited = result
++                                if credited > 0.:
++                                    osiris.weapon_hit(monster, hit, marked, precise, bullet=data.get(KEY_ID),
++                                                      weapon_damage=credited)
++
++    def shoot(self, monster, hit, grenade, share=1.0, marked=False, need_receipt=False):
+         if self.slot in self.ammo and (enemy := self.enemies.find(monster)):
+             uid, weapon, *_ = self.ammo[self.slot]
+             mine = self.weapons.get(uid, {"weaponID": weapon})
+-            self.damage(monster, hit, *self.combat.strength(mine, grenade, enemy.prefab_id, hit, share), how=weapon)
++            amount, weak = self.combat.strength(mine, grenade, enemy.prefab_id, hit, share, marked)
++            if not self.beginner and self.characters.role == 'h113':
++                actor = self.abilities.osiris
++                if actor.active():
++                    amount *= actor.shot_factor20()
++                    if need_receipt and not grenade:
++                        amount *= actor.ring27.weapon_factor(monster,time.monotonic())
++                    if weak:amount *= actor.precision_factor()
++            before = self.monsters.get(monster, 0.)
++            receipt = self.damage(monster, hit, amount, weak, how=weapon)
++            if need_receipt:
++                # A locked training target reports its credit without losing HP.
++                # Live enemies return no receipt. Use the actual amount removed.
++                credited = receipt if isinstance(receipt, (float, int)) else before - self.monsters.get(monster, before)
++                return weak, credited
++            return weak
+ 
+     def strike(self, start, direction, length, width, amount, most=None):
+@@ -814,19 +889,60 @@
+                 "guard" in self.story[self.step])
+ 
+-    def damage(self, monster, hit, amount, weak=False, how=None):
++    def damage(self, monster, hit, amount, weak=False, how=None, *, summon=None):
+         """how: the id of the weapon, or the number of the skill."""
+         hp, enemy = self.monsters.get(monster, 0), self.enemies.find(monster)
+         if hp <= 0 or enemy and enemy.immune or self.guarded(monster):
+             return
++        # Break and overload are fractions of a final gun receipt. Fixed
++        # mastery uses generic ability power and its summon contract only.
++        now = time.monotonic()
++        star = 0.
++        owner = (how not in (None,824,33001,33002,40061,40062,40063,40064) and amount > 0. and enemy and
++                 not self.beginner and self.characters.role == 'h113')
++        if owner:
++            actor = self.abilities.osiris
++            amount *= actor.exposed20(monster,enemy,now)
++            star = actor.astral25.bonus(now)
++        if summon is not None:
++            factor = self.abilities.osiris.contracts.factor(summon, 1842 if how == 33003 else how, monster, now)
++            if factor is None:
++                return
++            # Star and Sense share the artifact damage pool on QQ.
++            amount *= factor + star
++        elif owner and actor.active():
++            amount *= 1. + star
++            actor.contracts.owner_hit(monster, now)
++        lanes = getattr(self.enemies, "lanes21", None)
++        practice = lanes is not None and lanes.hit(monster, how, amount, time.monotonic())
++        training=getattr(self,'training',None)
++        dummy=bool(training and monster in training.targets and training.active())
++        if dummy:
++            if not math.isfinite(amount) or amount<=0:return
++            immortal=training.config['immortal']
++            credit=amount if immortal else min(hp,amount)
++            training.dealt(credit,how,hit.get(KEY_HIT_POS) or self.places.get(monster),weak=weak,target=monster)
++            self._practice_hits23=getattr(self,'_practice_hits23',0)+1
++            practice=True
+         self.way = math.inf, 0.0, self.way[2]
+-        if enemy:
++        if enemy and not practice:
+             self.strikes.dealt(enemy, min(hp, amount))
+             if not self.beginner:
+                 self.bounties.hit(enemy, min(hp, amount), weak, how, hp <= amount)
+-        hp = self.monsters[monster] = max(0.0, hp - amount)
++        durable = practice and not dummy and monster != getattr(lanes,'fragile',None)
++        hp = self.monsters[monster] = hp if dummy and immortal else max(1.0 if durable else 0.0, hp - amount)
+         self.set_props(monster, {"hp": hp})
+         info = {KEY_HIT_POS: hit.get(KEY_HIT_POS), KEY_HIT_WEAK: weak, KEY_HIT_RATIO: 1.0, KEY_SOURCE_TYPE: 1,
+                 KEY_ELEMENT_TYPE: 0, KEY_IS_KILLED: hp <= 0}
++        if summon is not None or (how in (824,33001,33002,33003,40004,40061,40062,40064) and not self.beginner and self.characters.role=='h113'):
++            info.update({KEY_SOURCE_TYPE: SKILL_DAMAGE, KEY_ELEMENT_TYPE: 2})  # Solar
+         self.entity_call("Behavior.ShowDamageHintList", [[monster.decode(), info, amount]], eid=self.avatar_id)
++        if practice:
++            # The optional low-HP dummy dies for skill effects only. Never
++            # schedule a delayed removal against a new actor or touch rewards.
++            if hp <= 0:
++                if not dummy:lanes.break_target(monster,time.monotonic())
++                self.entity_call("State.Handle", STATE_DIE, {"fromEntityID": self.avatar_id.decode(), "type": 0, "dir": 0,
++                                                             "zone": "", "elementType": 0}, eid=monster)
++            return credit if dummy else None
+         if monster in self.fight[:1] and self.to_come and hp < self.to_come[0][0] * self.full[monster]:
+             _, others, *place = self.to_come.pop(0)
+--- a/server_hand23/relics.py
++++ b/server_hand23/relics.py
+@@ -14,4 +14,5 @@
+ import combat
+ import gate
++import identity20
+ import rewards
+ 
+@@ -23,4 +24,6 @@
+ TRAITS = {51 + n: f"speciality_{n + 1}" for n in range(3)}
+ TALENTS = {61 + n: f"talent_{n + 1}" for n in range(6)}
++OSIRIS = "h113"
++LIGHT_CRYSTALS = (10, 20, 30, 40, 50, 60)
+ HALO = {71 + n: f"halo_{n}" for n in range(7)}  # what comes after the sixth talent. Few characters have it
+ FIELDS = {SUPER: "superAbility", FIRST: "activeSkill_1", SECOND: "activeSkill_2", 23: "activeSkill_3", 24: "activeSkill_4",
+@@ -95,4 +98,5 @@
+         self.session = session
+         self.levels = {}  # role -> {place: level}
++        self._prepaid = None
+ 
+     @property
+@@ -119,4 +123,7 @@
+             relic = data.setdefault("reliquaryData", {})
+             self.levels[role] = relic["levelData"] = {**{place: int(place in AT_FIRST) for place in FIELDS}, **relic.get("levelData", {})}
++            if role=="t104":
++                defaults = combat.table("RoleData")[role]["defaultSkillLevel"]
++                self.levels[role].update({k:defaults[field] for k,field in FIELDS.items() if field in defaults and str(k) not in self.saved(role).get("reliquaryData",{}).get("levelData",{})})
+             relic.setdefault("skillConf", {})
+             data.setdefault("artifactDict", {})
+@@ -125,4 +132,8 @@
+         for role, data in props["Role_roleData"].items():
+             data["maxScore"] = self.saved(role).get("maxScore", 0)  # 0 without the tables
++        self._prepaid = None
++        if OSIRIS in self.levels:
++            import portrait36
++            portrait36.login(self, props)
+         return {"Role_starRoleList": list(self.session.avatar.get("stars", [])),
+                 "Reliquary_nowReliquaryDataDict": {"skillActiveLevelData": self.active(self.session.characters.role)},
+@@ -199,9 +210,20 @@
+         if role not in self.levels or number not in range(len(TALENTS)) or number != self.number(role, TALENTS):
+             return
+-        if self.session.rewards.spend({crystal(role): talent_price(role, number)}):
+-            self.set(role, {[*TALENTS][number]: 1})
+-            if number == len(TALENTS) - 1:
+-                self.halo(role, 0)
+-            self.answer("RoleTalentUnlock", role, number)
++        gifted = False
++        if role == OSIRIS:
++            gifted = self.earned() > 0
++            if not self.osiris_pays(number, gifted):
++                return
++        elif not self.session.rewards.spend({crystal(role): talent_price(role, number)}):
++            return
++        self.set(role, {[*TALENTS][number]: 1})
++        if gifted:  # Bag payments already notify through Rewards.put.
++            self.count()
++        if number == len(TALENTS) - 1:
++            self.halo(role, 0)
++            if role == OSIRIS:
++                import portrait36
++                portrait36.refresh(self, role)
++        self.answer("RoleTalentUnlock", role, number)
+ 
+     def halo(self, role, number):
+@@ -215,4 +237,11 @@
+     def ascend(self, role, common):
+         """Ascend, for the condensate of this character. common: where that is not enough, the universal one takes its place."""
++        if role == OSIRIS:
++            owner = self.session.avatar.get("roles", {}).get(role, {})
++            old = owner.get("primeLevel", 0)
++            if (role not in self.levels or not owner or owner.get("roleId", role) != role
++                    or type(common) not in (int, bool) or common not in (0, 1)
++                    or type(old) is not int or old not in range(5)):
++                return
+         session, kinds, level = self.session, combat.table("RoleFragmentData"), self.saved(role).get("primeLevel", 0) + 1
+         left, cost = combat.table("RolePrimeLevelData").get(str(level), {}).get("fragment", 0), {}
+@@ -220,7 +249,19 @@
+             return
+         own = [int(item) for item, data in kinds.items() if data.get("roleId") == role]
+-        for item in own + [int(item) for item, data in kinds.items() if common and "roleId" not in data]:
+-            cost[item] = min(left, session.avatar.get("items", {}).get(str(item), 0))
++        universal = [int(item) for item, data in kinds.items() if common and "roleId" not in data]
++        if role == OSIRIS:
++            if own != [identity20.FRAGMENT] or type(left) is not int or left <= 0:
++                return
++            # Preserve the CN payment order. Never treat an unrelated row with
++            # an omitted roleId as universal currency.
++            universal = [key for key in (4320002, 4320003) if key in universal]
++        for item in own + universal:
++            available = session.avatar.get("items", {}).get(str(item), 0)
++            if role == OSIRIS and (type(available) is not int or available < 0):
++                return
++            cost[item] = min(left, available)
+             left -= cost[item]
++            if not left:
++                break
+         if not left and session.rewards.spend(cost):
+             self.saved(role)["primeLevel"] = level
+@@ -247,5 +288,53 @@
+     # ---- Light Crystals ----
+     def crystals(self, role):
+-        return self.session.avatar.get("items", {}).get(str(crystal(role)), 0)
++        stocked = self.session.avatar.get("items", {}).get(str(crystal(role)), 0)
++        if role != OSIRIS or role not in self.levels:
++            return stocked
++        return stocked + self.earned()
++
++    def earned(self):
++        """Unspent team rewards. Never add items at login or replay old milestones."""
++        if OSIRIS not in self.levels:
++            return 0
++        avatar = self.session.avatar
++        used = self.number(OSIRIS, TALENTS)
++        if self._prepaid is None:
++            # The level-120 practice template already supplies six real crystals.
++            # It may have spent some of them. Keep its original bag payments.
++            items = avatar.get("items", {})
++            self._prepaid = (self.team_level == 120 and "osirisDrawnCrystals" not in avatar
++                             and used + items.get(str(identity20.CRYSTAL), 0) >= len(TALENTS)
++                             and (avatar.get("tanInventoryV1") or str(identity20.FRAGMENT) in items))
++        if self._prepaid:
++            return 0
++        paid = avatar.get("osirisDrawnCrystals", 0)
++        if type(paid) is not int or not 0 <= paid <= used:
++            return 0
++        eligible = sum(self.team_level >= level for level in LIGHT_CRYSTALS)
++        return max(0, min(len(TALENTS) - used, eligible - (used - paid)))
++
++    def osiris_pays(self, number, gifted):
++        """A gift first, then one real Osiris crystal. Keep both sources distinct on reload."""
++        if (type(number) is not int or crystal(OSIRIS) != identity20.CRYSTAL or talent_price(OSIRIS, number) != 1
++                or self.levels[OSIRIS].get(61 + number) != 0
++                or any(self.levels[OSIRIS].get(place) != 1 for place in range(61, 61 + number))):
++            return False
++        avatar = self.session.avatar
++        paid = avatar.get("osirisDrawnCrystals", 0)
++        if type(paid) is not int or not 0 <= paid <= number:
++            return False
++        if gifted:
++            avatar.setdefault("osirisDrawnCrystals", 0)
++            return True
++        if not self.session.rewards.spend({identity20.CRYSTAL: 1}):
++            return False
++        if not self._prepaid:
++            avatar["osirisDrawnCrystals"] = paid + 1
++        return True
++
++    def count(self):
++        if OSIRIS in self.levels:
++            self.session.set_attr(self.session.avatar_id, ["Reliquary_specialityItemDict", OSIRIS],
++                                  self.crystals(OSIRIS))
+ 
+     def wanted(self, role):
+@@ -288,7 +377,12 @@
+             stars.append(role)
+         elif not on and role in stars:
+-            self.list_pop(self.avatar_id, "Role_starRoleList", stars.index(role))
++            import panel10
++            visible=panel10.visible_stars(self)
++            if role in visible:self.list_pop(self.avatar_id, "Role_starRoleList", visible.index(role))
+             stars.remove(role)
+         gate.DB.save()
++        if bool(on) == (role in stars):
++            import tan_flow
++            tan_flow.favorite(self,role,on)
+ 
+     def cs_Dress__SetHelmetShowFlag(self, eid, role, on, *rest):
+--- a/server_hand23/rewards.py
++++ b/server_hand23/rewards.py
+@@ -379,4 +379,24 @@
+         if show and any(things for shown in got.values() for things in shown.values()):
+             session.entity_call("Item.OnReceiveItems", got, eid=session.avatar_id)
++        return got
++
++    def arena_box(self, reward, box):
++        """Show an existing roll in both the chest and the native results."""
++        s = self.session
++        got = self.give(reward, show=False)
++        lists = {BAG_OTHER: "itemDict", 2: "equipData", 3: "artifactData", 7: "moduleData"}
++        bags = {kind: key for key, _, _, kind in RECORDS.values()}
++        summary = {}
++        for shown in got.values():
++            for kind, things in shown.items():
++                if not things or kind not in lists:
++                    continue
++                summary[lists[kind]] = things if kind == BAG_OTHER else {
++                    uid: s.avatar[bags[kind]][uid].get("level", 1) for uid in things}
++        if summary:
++            s.entity_call("Item.OnReceiveBoxItems", box.decode(), got, eid=s.avatar_id)
++        s.set_props(s.avatar_id, {"Dungeon_rewardInfo": {"Strike_Normal": summary} if summary else {}})
++        s.set_props(s.avatar_id, {"Dungeon_rewardDone": 1})
++        s.log(f"arena: chest collected reward={reward} sections={list(summary)}")
+ 
+     def allowed(self, reward):
+@@ -501,5 +521,7 @@
+         self.session.set_attr(self.session.avatar_id, ["Backpack_" + name, "usedCapacity"], len(grids))
+         if items().get(thing, [None])[0] == CRYSTAL:
+-            self.session.set_attr(self.session.avatar_id, ["Reliquary_specialityItemDict", entry("ItemData", thing)["clsParam"]["roleID"]], number or 0)
++            role = entry("ItemData", thing)["clsParam"]["roleID"]
++            total = self.session.relics.crystals(role) if role == "h113" else number or 0
++            self.session.set_attr(self.session.avatar_id, ["Reliquary_specialityItemDict", role], total)
+         self.moved[bag].append(thing)
+ 
+@@ -623,4 +645,5 @@
+             self.session.set_props(self.session.avatar_id, self.session.combat.props())
+             self.session.relics.measure()
++            self.session.relics.count()
+             self.session.handbook.check()
+             self.session.quests.grown()
+--- a/server_hand23/sparrow.py
++++ b/server_hand23/sparrow.py
+@@ -5,4 +5,6 @@
+ those columns of the table out (VehicleBase.InitVehicleParams)."""
+ import math
++import os
++from pathlib import Path
+ import time
+ 
+@@ -180,4 +182,11 @@
+     def cs_State__Handle(self, eid, command=0, *rest):
+         """What the player does now."""
++        if (command in (203, 204) and eid == self.avatar_id
++                and self.characters.role == 'h113' and (path := os.environ.get('DRGATE_OSIRIS_MENU'))):
++            try:
++                marker = ('open ' if command == 203 else 'closed ') + str(time.monotonic_ns())
++                Path(path).write_text(marker, encoding='utf-8')
++            except OSError as exc:
++                self.log(f'h113 panel unavailable {exc}')
+         if command in (SPEEDS_UP, SLOWS_DOWN):
+             self.sparrow.fast = command == SPEEDS_UP
+--- a/server_hand23/strikes.py
++++ b/server_hand23/strikes.py
+@@ -166,5 +166,7 @@
+     def __init__(self, script):
+         self.script = script
+-        with open(os.path.join(enemies.LEVELS, script + ".json"), encoding="utf-8") as f:
++        # The V23 hall is staged beside this module, outside the shared level tree.
++        directory = os.path.dirname(os.path.abspath(__file__)) if script == "TrainingGround" else enemies.LEVELS
++        with open(os.path.join(directory, script + ".json"), encoding="utf-8") as f:
+             self.things = json.load(f)["Entities"]
+         self.keys = {thing["Edit"].get("editName"): key for key, thing in self.things.items()}
+@@ -341,4 +343,8 @@
+ 
+     def leave(self):
++        if getattr(self, "arena_reward", False):
++            self.session.set_props(self.session.avatar_id, {"Dungeon_rewardInfo": {}, "Dungeon_rewardDone": 0})
++        self.arena_reward = False
++        self.arena_done = False
+         if getattr(self, "level", None):
+             self.session.back = None
+@@ -447,9 +453,13 @@
+     def exit(self):
+         """The player goes back to Haven."""
++        if not self.session.dungeon and not self.gameplay:
++            return
+         self.gameplay = None
+         self.state(0, IDLE)
+         self.session.entity_call("Dungeon.LeaveDungeon", self.session.dungeon, eid=self.session.avatar_id)
+         self.session.set_props(self.session.avatar_id, {"Dungeon_dgNo": 0})
+-        self.session.enter_space(HAVEN, gate.SPAWN, 0.0)
++        # This profile starts at the Jiangshi firing range, not in Haven.
++        x, y, z, yaw = combat.table("SpaceData")[str(HAVEN)]["fallRebornPos"][:4]
++        self.session.enter_space(HAVEN, [x, y, z], yaw)
+ 
+     @property
+@@ -537,4 +547,7 @@
+         """The boss is dead: the others give up, the result is on the screen, and there is a chest."""
+         session, player = self.session, self.session.avatar_id
++        if self.arena_done:
++            return
++        self.arena_done = session.dungeon == 998501
+         session.log("strike: won")
+         self.found, result = self.reward(), self.result(time.time() - self.started)
+@@ -567,4 +580,9 @@
+                              roleSettleEmoteSlots={}, curRankTitle={}, showDynamic=0, haloEffectLevel=0, signFlag=0, rolePrimeLevel=0,
+                              roleAwokeFlag=0, entryTypeDict=sums)
++        # h113 has no presentable victory animation. Use the native model
++        # already backing the arena avatar on this result screen only.
++        if session.dungeon == 998501 and player["roleID"] == "h113":
++            player["roleID"] = "h104"
++            player["rolePrimeLevel"] = avatar["roles"]["h113"].get("primeLevel", 0)
+         return {"isSucceed": True, "mvp": session.avatar_id.decode(), "gameplayID": self.gameplay, "logicEndTime": time.time(),
+                 "totalTime": seconds, "leaveTime": LEAVE, "delayResultUI": LEAVE - 120.0, "hightRewrad": False, "taskFlag": False,
+@@ -771,6 +789,10 @@
+             self.session.set_props(eid, {"Status_state": OPENED, "GuideUI_visible": 0})
+             self.session.set_attr(self.session.avatar_id, ["Dungeon_canPickReward", self.chest], None)
+-            self.session.rewards.give(self.found)
+             self.things.pop(name)
++            if self.arena_done:
++                self.arena_reward = True
++                self.session.rewards.arena_box(self.found, eid)
++            else:
++                self.session.rewards.give(self.found)
+         return name is not None
+ 

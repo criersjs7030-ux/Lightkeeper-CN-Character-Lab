@@ -2,13 +2,13 @@
 
 [中文说明](README.zh-CN.md) · [Project Lightkeeper](https://github.com/KIexster/Project-Lightkeeper) · [Server revision for the practice profiles](https://github.com/KIexster/Project-Lightkeeper/commit/89713ed4c9ac79c00bde8b266a0b4f3935de156f)
 
-Character restoration for Destiny: Rising CN, built on Project Lightkeeper. Explore Osiris V12 with a custom model, roster switching and progression, plus unreleased kits and fixes for released characters. Thanks to the Project Lightkeeper contributors for making these experiments possible.
+Character restoration for Destiny: Rising CN, built on Project Lightkeeper. Explore Osiris V40 with separate roster entries, two Supers and Time Echo, plus unreleased kits and fixes for released characters. Thanks to the Project Lightkeeper contributors for making these experiments possible.
 
 | Project | Where to start |
 | --- | --- |
 | **[Kit restoration progress](#kit-restoration-progress)** | Compare 12 kits by grade, icons and effects, passive, weapon mastery and three traits. |
 | **[Special loadouts](#special-loadouts)** | [Colossus Wolf](profiles/colossus) with floating cannons, a parry and a greatsword. |
-| **[Osiris model and roster](integrations/osiris)** | [Build V12](integrations/osiris/v12) · [Preview the idle](profiles/h113/preview) · [Combat guide](#osiris-on-the-practice-range) |
+| **[Osiris V40](integrations/osiris/v40/)** | [English skills and talents](integrations/osiris/v40/locale/Skills.md) · [Single-target results](integrations/osiris/v40/bench/) · [Earlier V12 build](integrations/osiris/v12/) |
 | **[Released character mechanics](#released-character-mechanics)** | [Tariq · h311](mechanics/tarik/README.md) covers passive energy gain and weapon mastery. |
 | **[Unreleased character kits](#unreleased-character-kits)** | Explore six experimental kits, including [203 · Flamefront](profiles/axe203), and one native roster test. |
 | **[Legacy kits](#legacy-kits)** | An alternate awakened Wolf, Solar Hammer, Jaren’s Golden Gun and Osiris’s Eye of Horus. |
@@ -22,7 +22,7 @@ These grades describe **what you can try in this repository today**. The origina
 
 | Grade | Kit | Icons and effects | Relic passive and weapon mastery | Three traits |
 | --- | --- | --- | --- | --- |
-| S | [Osiris h113 · V12](integrations/osiris/v12) | Custom portrait, four HUD icons reused on the relic page, phoenix and Super effects | Solar energy gain and Phantom Shot bonus hits | Opening damage reduction and Wisdom stacks work. Third trait unverified |
+| S | [Osiris h113 · V40](integrations/osiris/v40/) | Separate roster entry, dual Supers, gold blade waves and tracers | Solar Projection, five mastery ranks and Phoenix Pursuit | [Three traits and six talents](integrations/osiris/v40/locale/Skills.md#talents). Press F again at T6 for Time Echo |
 | A | [Sima Mir h209](profiles/h209) | Visible infestation and ambush field, simulated shard pickups | Shards restore shields. Rocket mastery adds a hit | Extra shielding and shard generation simulated. Ally interactions unverified |
 | A | [Alternate awakened Wolf h315](profiles/h315) | Sword field and split projectiles | Three passive stacks empower Q or V. Six mastery stacks boost the next weapon hit | Full set unverified |
 | A | [Sjur Eido h314](profiles/h314) | Hunt marks, armor and Super arrows | Full passive energy empowers the next arrow. Rank-one mastery adds damage against marked targets | Armor charging simulated. Two traits unverified |
@@ -43,11 +43,13 @@ Hold fire at range to use the floating cannons. Q shows the block on the two-tar
 
 ## Osiris model and roster
 
-[Integration guide and version checklist](integrations/osiris) · [Skill kit and controls](#osiris-on-the-practice-range)
+**[Osiris V40 · Time Echo](integrations/osiris/v40/)** gives Osiris and Tan-2 separate slots on a compatible CN practice host. Press F within 8s of empowered QQ for Daybreak or empowered QV for Eye of Horus. At talent 6, press F again to replay four seconds of attacks. Read the [native English cards and talents](integrations/osiris/v40/locale/Skills.md), inspect the [gold renderer](integrations/osiris/v40/render/) or [compare the two routes](integrations/osiris/v40/bench/). In-game use requires a compatible local host.
 
-**[Start with Osiris V12](integrations/osiris/v12)** for the PC model, custom portrait, name and relic panel, weapon changes, artifacts and independent relic upgrades. In **Characters → Overview**, click the star beside Tan-2's name to switch to Osiris. Try [Q → Q on the range](#osiris-on-the-practice-range), then click the star again to return to Tan-2 without restarting.
+### Earlier V12 shared slot
 
-**Why is there no separate Osiris card?** The CN client read the original development tables, but our test build failed to load the repacked character and relic tables. The cause is still open, including whether the package layout or index played a part. Editing the server roster alone cannot supply a character record the client can use.
+**[Osiris V12](integrations/osiris/v12)** still supports the PC model, custom portrait, name and relic panel, weapon changes, artifacts and independent relic upgrades. In **Characters → Overview**, click the star beside Tan-2's name to switch to Osiris. Try [Q → Q on the range](#osiris-on-the-practice-range), then click the star again to return to Tan-2 without restarting.
+
+**Why did V12 share a roster slot?** The CN client read the original development tables, but our test build failed to load the repacked character and relic tables. The cause is still open, including whether the package layout or index played a part. Editing the server roster alone cannot supply a character record the client can use.
 
 V12 switches between both characters through **Tan-2’s existing roster slot**. The server saves their equipment and relic levels separately. Because some native views still look up Tan-2 through that slot, the PC renderer overlays Osiris’s portrait, name and relic descriptions while he is selected. Some menus still show Tan-2’s labels. The older [roster-only experiment](profiles/h113/roster) keeps the original restrictions.
 
@@ -87,6 +89,8 @@ Send Q through the nearest target and watch the burn ticks. Leap with V and chec
 The CN tables list seven dedicated icon keys for 203, covering two abilities, the Super, the passive and three traits. These keys establish that entries exist. The combat HUD still displays icons from the borrowed actions.
 
 ### Osiris on the practice range
+
+These controls apply to the earlier standalone kit. For dual Supers and the second F press, see the [V40 guide](integrations/osiris/v40/).
 
 The h113 profile now shows **English combat prompts by default**. In a prepared h113 directory run `python -I -B run.py --range113`. Add `--tips zh` for Chinese or `--tips off` to hide skill prompts while keeping damage numbers. `--quiet-tips` also turns them off. The setting covers this profile's messages. The CN client's menus, quest tracker, voice subtitles and optional relic panel keep their own language.
 
